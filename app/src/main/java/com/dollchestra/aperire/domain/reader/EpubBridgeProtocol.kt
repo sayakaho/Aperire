@@ -206,7 +206,10 @@ data class ChapterBundlePayload(
     val externalCssUrls: List<String> = emptyList(),
     val inlineCss: String = "",
     val bodyClasses: List<String> = emptyList(),
-    val sectionHtml: String
+    val sectionHtml: String,
+    val isFixedLayout: Boolean = false,
+    val viewportWidth: Int = 0,
+    val viewportHeight: Int = 0
 )
 
 /**
@@ -302,7 +305,8 @@ sealed class ReaderInboundCommand {
         val toEnd: Boolean = false,
         val initialProgress: Float = 0f,
         val initialCharOffset: Int = 0,
-        val targetImagePath: String? = null
+        val targetImagePath: String? = null,
+        val targetAnchor: String? = null
     ) : ReaderInboundCommand()
 
     @Serializable

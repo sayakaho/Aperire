@@ -18,6 +18,7 @@ class BookWebViewClient(
     private val chaptersProvider: () -> List<Chapter>,
     private val assetProvider: BookAssetProvider,
     private val onSelectChapter: ((Int) -> Unit)? = null,
+    private val onSelectChapterWithAnchor: ((Int, String?) -> Unit)? = null,
     private val onPageFinished: ((view: WebView?, url: String?) -> Unit)? = null,
     private val onMainFrameError: ((url: String?) -> Unit)? = null,
     private val onRenderProcessCrashed: ((didCrash: Boolean) -> Unit)? = null
@@ -40,10 +41,19 @@ class BookWebViewClient(
         if (url.startsWith(bookVirtualBase, ignoreCase = true)) {
             val rawPath = url.substring(bookVirtualBase.length)
             val matchedChapter = ReaderPathMath.findChapterByPathOrAnchor(chaptersProvider(), rawPath)
+            val anchor = rawPath.substringAfter('#', "")
+                .substringBefore('?')
+                .let { ReaderPathMath.safeDecodeUrl(it).trim() }
+                .ifEmpty { null }
 
             if (matchedChapter != null) {
                 EngineMainLooper.post {
-                    onSelectChapter?.invoke(matchedChapter.index)
+                    val anchorCallback = onSelectChapterWithAnchor
+                    if (anchorCallback != null) {
+                        anchorCallback.invoke(matchedChapter.index, anchor)
+                    } else {
+                        onSelectChapter?.invoke(matchedChapter.index)
+                    }
                 }
             }
         }

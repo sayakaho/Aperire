@@ -165,6 +165,7 @@ export interface InboundNavigateCommand {
     initialProgress?: number;
     initialCharOffset?: number;
     targetImagePath?: string;
+    targetAnchor?: string;
 }
 
 export interface InboundTurnPageCommand {

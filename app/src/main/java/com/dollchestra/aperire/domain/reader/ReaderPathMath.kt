@@ -200,4 +200,48 @@ object ReaderPathMath {
         in 'A'..'F' -> c - 'A' + 10
         else -> -1
     }
+
+    /**
+     * 对归档内部路径按 `/` 分段执行 RFC 3986 百分号编码，安全转义 `#`、`?`、`%`、空格及非 ASCII 字符。
+     */
+    fun encodePathSegments(path: String): String {
+        val normalized = normalizePath(path)
+        if (normalized.isEmpty()) return ""
+        val sb = StringBuilder(normalized.length + 16)
+        for (i in normalized.indices) {
+            val ch = normalized[i]
+            if (isSafeUriPathChar(ch)) {
+                sb.append(ch)
+            } else {
+                val bytes = if (Character.isHighSurrogate(ch) && i + 1 < normalized.length && Character.isLowSurrogate(normalized[i + 1])) {
+                    continue
+                } else if (Character.isLowSurrogate(ch) && i > 0 && Character.isHighSurrogate(normalized[i - 1])) {
+                    normalized.substring(i - 1, i + 1).toByteArray(Charsets.UTF_8)
+                } else {
+                    ch.toString().toByteArray(Charsets.UTF_8)
+                }
+                for (b in bytes) {
+                    val unsigned = b.toInt() and 0xFF
+                    sb.append('%')
+                    sb.append(HEX_UPPER[unsigned ushr 4])
+                    sb.append(HEX_UPPER[unsigned and 0x0F])
+                }
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun isSafeUriPathChar(ch: Char): Boolean =
+        ch in 'a'..'z' ||
+            ch in 'A'..'Z' ||
+            ch in '0'..'9' ||
+            ch == '/' || ch == '-' || ch == '_' || ch == '.' || ch == '~' ||
+            ch == '!' || ch == '$' || ch == '&' || ch == '(' || ch == ')' ||
+            ch == '*' || ch == '+' || ch == ',' || ch == ';' || ch == '=' ||
+            ch == ':' || ch == '@'
+
+    private val HEX_UPPER = charArrayOf(
+        '0', '1', '2', '3', '4', '5', '6', '7',
+        '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'
+    )
 }

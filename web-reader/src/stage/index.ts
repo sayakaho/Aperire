@@ -10,6 +10,8 @@ import { readerStore, getMetadata, isPaged, isVerticalWriting, isRtlProgression,
 import { subscribeViewportResize, upsertHeadStyle } from '../theme';
 import {
     ensureImagesLoaded,
+    findAnchorElement,
+    getViewportHeight,
     getViewportWidth,
     scheduleFrame,
     cancelFrame,
@@ -41,6 +43,7 @@ export interface NavigationOptions {
     initialProgress?: number;
     initialCharOffset?: number;
     targetImagePath?: string;
+    targetAnchor?: string;
 }
 
 export type StagePhase =
@@ -364,6 +367,7 @@ export class StageManager {
         this.resizeRafHandle = scheduleFrame(() => {
             this.resizeRafHandle = null;
             if (epoch !== this.stageEpoch || !this.hasMountedStage()) return;
+            this.updateFixedLayoutScale(this.resolveActiveSection());
             this.pagedLayout.markDirty();
             this.scrollLayout.markDirty();
             this.getActiveLayoutEngine().updateMetrics();
@@ -414,6 +418,30 @@ export class StageManager {
 
     scrollToBlock(blockIndex: number): void {
         this.getActiveLayoutEngine().scrollToBlock(blockIndex);
+    }
+
+    scrollToAnchor(anchor: string): boolean {
+        if (!this.hasMountedStage() || !anchor) return false;
+        const section = this.resolveActiveSection();
+        if (!section || !findAnchorElement(section, anchor)) return false;
+        this.notifyUserInteraction();
+        this.getActiveLayoutEngine().restoreProgress(0, undefined, this.currentChapterIndex, undefined, undefined, anchor);
+        return true;
+    }
+
+    private updateFixedLayoutScale(section: HTMLElement | null): void {
+        if (!section || !section.classList?.contains('mr-fixed-layout')) return;
+        const fixedW = parseFloat(section.getAttribute('data-fixed-width') || '0');
+        const fixedH = parseFloat(section.getAttribute('data-fixed-height') || '0');
+        if (fixedW <= 0 || fixedH <= 0) return;
+        const vw = Math.max(1, getViewportWidth());
+        const vh = Math.max(1, getViewportHeight());
+        const scale = Math.min(vw / fixedW, vh / fixedH);
+        if (section.style && typeof section.style.setProperty === 'function') {
+            section.style.setProperty('--mr-fixed-w', `${fixedW}px`);
+            section.style.setProperty('--mr-fixed-h', `${fixedH}px`);
+            section.style.setProperty('--mr-fixed-scale', `${scale}`);
+        }
     }
 
     seekInChapter(progress: number, page?: number, mode: 'preview' | 'commit' | 'cancel' = 'preview'): void {
@@ -597,7 +625,14 @@ export class StageManager {
         }
 
         if (newSection) {
-            annotateSectionIfEnabled(newSection, readerStore.getState().typography.styleClasses);
+            if (bundle.isFixedLayout && bundle.viewportWidth && bundle.viewportHeight) {
+                newSection.classList?.add('mr-fixed-layout');
+                newSection.setAttribute('data-fixed-width', `${bundle.viewportWidth}`);
+                newSection.setAttribute('data-fixed-height', `${bundle.viewportHeight}`);
+                this.updateFixedLayoutScale(newSection);
+            } else {
+                annotateSectionIfEnabled(newSection, readerStore.getState().typography.styleClasses);
+            }
         }
 
         this.activeSection = newSection;
@@ -613,6 +648,7 @@ export class StageManager {
         initialProgress: number;
         initialCharOffset?: number;
         targetImagePath?: string;
+        targetAnchor?: string;
         direction?: 'next' | 'prev' | 'jump';
         playTransition: boolean;
         updateHistory: boolean;
@@ -626,6 +662,7 @@ export class StageManager {
             initialProgress,
             initialCharOffset,
             targetImagePath,
+            targetAnchor,
             direction = 'jump',
             playTransition,
             updateHistory
@@ -653,9 +690,10 @@ export class StageManager {
             activeSearchAnchor != null ||
             initialProgress > 0 ||
             (typeof initialCharOffset === 'number' && initialCharOffset >= 0) ||
-            (typeof targetImagePath === 'string' && targetImagePath.length > 0);
+            (typeof targetImagePath === 'string' && targetImagePath.length > 0) ||
+            (typeof targetAnchor === 'string' && targetAnchor.length > 0);
 
-        engine.scrollToChapter(section, toEnd, initialProgress, initialCharOffset, targetImagePath, activeSearchAnchor);
+        engine.scrollToChapter(section, toEnd, initialProgress, initialCharOffset, targetImagePath, activeSearchAnchor, targetAnchor);
         if (playTransition) {
             animateChapterTransition(section, direction, { verticalWriting: isVerticalWriting() }).catch((animErr) => {
                 console.warn('[StageManager] chapter transition animation failed:', animErr);
@@ -670,7 +708,7 @@ export class StageManager {
             const activeEngine = this.getActiveLayoutEngine();
             activeEngine.updateMetrics(section);
             if (hasExplicitTarget || this.userInteractionEpoch !== epoch) {
-                activeEngine.scrollToChapter(section, toEnd, initialProgress, initialCharOffset, targetImagePath, this.activeSearchAnchor);
+                activeEngine.scrollToChapter(section, toEnd, initialProgress, initialCharOffset, targetImagePath, this.activeSearchAnchor, targetAnchor);
             }
         } else {
             warmSizedImagesAsync(section);
@@ -690,7 +728,8 @@ export class StageManager {
             toEnd = false,
             initialProgress = 0,
             initialCharOffset,
-            targetImagePath
+            targetImagePath,
+            targetAnchor
         } = options;
 
         const meta = getMetadata();
@@ -703,7 +742,7 @@ export class StageManager {
         const effectiveUrl = url || validUrl || currentHref;
 
         if (isSameChapter && !toEnd && (effectiveUrl === currentHref || !url)) {
-            return this.restoreProgress(initialProgress, initialCharOffset, requestId, resolvedChapter, targetImagePath);
+            return this.restoreProgress(initialProgress, initialCharOffset, requestId, resolvedChapter, targetImagePath, targetAnchor);
         }
 
         const wasMounted = this.hasMountedStage();
@@ -732,6 +771,7 @@ export class StageManager {
                 initialProgress,
                 initialCharOffset,
                 targetImagePath,
+                targetAnchor,
                 direction,
                 playTransition: wasMounted,
                 updateHistory: true
@@ -809,7 +849,8 @@ export class StageManager {
         blockIndex?: number,
         requestId?: number,
         chapterIndex?: number,
-        targetImagePath?: string
+        targetImagePath?: string,
+        targetAnchor?: string
     ): Promise<void> {
         clearSelection();
         const meta = getMetadata();
@@ -837,7 +878,7 @@ export class StageManager {
             activeEngine.updateMetrics(currentSection ?? undefined);
             const activeSearchAnchor = this.syncHighlightsForSection(currentSection, this.currentChapterIndex);
             this.finishTransition(epoch, wasMounted);
-            activeEngine.restoreProgress(progress, blockIndex, this.currentChapterIndex, targetImagePath, activeSearchAnchor);
+            activeEngine.restoreProgress(progress, blockIndex, this.currentChapterIndex, targetImagePath, activeSearchAnchor, targetAnchor);
             Bridge.notifyStageReady(this.currentChapterIndex, meta.bookUuid);
             if (requestId && requestId > 0) {
                 this.notifyNavigationComplete(requestId, this.currentChapterIndex, true);

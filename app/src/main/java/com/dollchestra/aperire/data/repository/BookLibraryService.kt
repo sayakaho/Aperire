@@ -1772,32 +1772,35 @@ class BookLibraryService(
         fallbackCoverProbeState: CoverProbeState,
         lookup: ExistingBookLookup,
         skipCoverExtraction: Boolean
-    ): ParsedBookPayload = when {
-        BookFormat.isArchiveFormat(extension) -> {
-            BookArchiveOpener.open(file, extension).use { archive ->
-                parseArchivePayload(
-                    archive = archive,
-                    extension = extension,
-                    cleanTitle = cleanTitle,
+    ): ParsedBookPayload {
+        val resolvedExtension = resolveEffectiveFormatExtension(extension) { sniffFileHeader(file) }
+        return when {
+            BookFormat.isArchiveFormat(resolvedExtension) -> {
+                BookArchiveOpener.open(file, resolvedExtension).use { archive ->
+                    parseArchivePayload(
+                        archive = archive,
+                        extension = resolvedExtension,
+                        cleanTitle = cleanTitle,
+                        fixedBookUuid = fixedBookUuid,
+                        fallbackCoverPath = fallbackCoverPath,
+                        fallbackCoverHash = fallbackCoverHash,
+                        fallbackCoverProbeState = fallbackCoverProbeState,
+                        lookup = lookup,
+                        skipCoverExtraction = skipCoverExtraction
+                    )
+                }
+            }
+            resolvedExtension.equals(BookFormat.TXT.extension, ignoreCase = true) -> {
+                buildTxtPayload(
+                    parsed = TxtParser.parseBook(file, cleanTitle),
                     fixedBookUuid = fixedBookUuid,
                     fallbackCoverPath = fallbackCoverPath,
                     fallbackCoverHash = fallbackCoverHash,
-                    fallbackCoverProbeState = fallbackCoverProbeState,
-                    lookup = lookup,
-                    skipCoverExtraction = skipCoverExtraction
+                    lookup = lookup
                 )
             }
+            else -> error("Unsupported file format: .$extension")
         }
-        extension.equals(BookFormat.TXT.extension, ignoreCase = true) -> {
-            buildTxtPayload(
-                parsed = TxtParser.parseBook(file, cleanTitle),
-                fixedBookUuid = fixedBookUuid,
-                fallbackCoverPath = fallbackCoverPath,
-                fallbackCoverHash = fallbackCoverHash,
-                lookup = lookup
-            )
-        }
-        else -> error("Unsupported file format: .$extension")
     }
 
     // 接管传入 pfd 的关闭生命周期：归档成功打开后由 archive.close() 释放，其余路径均由本函数确保关闭。
@@ -1812,45 +1815,91 @@ class BookLibraryService(
         fallbackCoverProbeState: CoverProbeState,
         lookup: ExistingBookLookup,
         skipCoverExtraction: Boolean
-    ): ParsedBookPayload = when {
-        BookFormat.isArchiveFormat(extension) -> {
-            var archive: BookArchive? = null
-            try {
-                archive = BookArchiveOpener.open(pfd, extension)
-                parseArchivePayload(
-                    archive = archive,
-                    extension = extension,
-                    cleanTitle = cleanTitle,
+    ): ParsedBookPayload {
+        val resolvedExtension = resolveEffectiveFormatExtension(extension) { sniffPfdHeader(pfd) }
+        return when {
+            BookFormat.isArchiveFormat(resolvedExtension) -> {
+                var archive: BookArchive? = null
+                try {
+                    archive = BookArchiveOpener.open(pfd, resolvedExtension)
+                    parseArchivePayload(
+                        archive = archive,
+                        extension = resolvedExtension,
+                        cleanTitle = cleanTitle,
+                        fixedBookUuid = fixedBookUuid,
+                        fallbackCoverPath = fallbackCoverPath,
+                        fallbackCoverHash = fallbackCoverHash,
+                        fallbackCoverProbeState = fallbackCoverProbeState,
+                        lookup = lookup,
+                        skipCoverExtraction = skipCoverExtraction
+                    )
+                } finally {
+                    if (archive != null) {
+                        archive.close()
+                    } else {
+                        runCatching { pfd.close() }
+                    }
+                }
+            }
+            resolvedExtension.equals(BookFormat.TXT.extension, ignoreCase = true) -> {
+                val txtParsed = pfd.use { descriptor ->
+                    TxtParser.parseBook(descriptor, fileSize, cleanTitle)
+                }
+                buildTxtPayload(
+                    parsed = txtParsed,
                     fixedBookUuid = fixedBookUuid,
                     fallbackCoverPath = fallbackCoverPath,
                     fallbackCoverHash = fallbackCoverHash,
-                    fallbackCoverProbeState = fallbackCoverProbeState,
-                    lookup = lookup,
-                    skipCoverExtraction = skipCoverExtraction
+                    lookup = lookup
                 )
-            } finally {
-                if (archive != null) {
-                    archive.close()
-                } else {
-                    runCatching { pfd.close() }
-                }
+            }
+            else -> {
+                runCatching { pfd.close() }
+                error("Unsupported file format: .$extension")
             }
         }
-        extension.equals(BookFormat.TXT.extension, ignoreCase = true) -> {
-            val txtParsed = pfd.use { descriptor ->
-                TxtParser.parseBook(descriptor, fileSize, cleanTitle)
-            }
-            buildTxtPayload(
-                parsed = txtParsed,
-                fixedBookUuid = fixedBookUuid,
-                fallbackCoverPath = fallbackCoverPath,
-                fallbackCoverHash = fallbackCoverHash,
-                lookup = lookup
-            )
+    }
+
+    private fun resolveEffectiveFormatExtension(rawExtension: String, readHeader: () -> ByteArray?): String {
+        val normalized = rawExtension.trim().lowercase()
+        if (BookFormat.fromExtension(normalized) != null) return normalized
+        val header = runCatching { readHeader() }.getOrNull() ?: return normalized
+        if (isZipMagicHeader(header)) {
+            return BookFormat.EPUB.extension
         }
-        else -> {
-            runCatching { pfd.close() }
-            error("Unsupported file format: .$extension")
+        if (header.size >= 68) {
+            val ident = String(header, 60, 8, Charsets.ISO_8859_1)
+            if (ident == "BOOKMOBI" || ident == "TEXtREAd") {
+                return BookFormat.MOBI.extension
+            }
+        }
+        return normalized
+    }
+
+    private fun isZipMagicHeader(header: ByteArray): Boolean {
+        if (header.size < 4) return false
+        return header[0] == 0x50.toByte() &&
+            header[1] == 0x4B.toByte() &&
+            header[2] == 0x03.toByte() &&
+            header[3] == 0x04.toByte()
+    }
+
+    private fun sniffFileHeader(file: File): ByteArray? {
+        val buf = ByteArray(68)
+        val read = FileInputStream(file).use { it.read(buf) }
+        return if (read > 0) buf.copyOf(read) else null
+    }
+
+    private fun sniffPfdHeader(pfd: ParcelFileDescriptor): ByteArray? {
+        val channel = FileInputStream(pfd.fileDescriptor).channel
+        val originalPos = channel.position()
+        return try {
+            channel.position(0L)
+            val buffer = java.nio.ByteBuffer.allocate(68)
+            val read = channel.read(buffer)
+            if (read > 0) buffer.array().copyOf(read) else null
+        } finally {
+            runCatching { channel.position(originalPos) }
         }
     }
 

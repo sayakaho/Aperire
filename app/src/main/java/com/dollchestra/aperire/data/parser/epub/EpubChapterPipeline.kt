@@ -44,27 +44,6 @@ class EpubChapterPipeline(
         processedChapterCache.trimToSize(maxBytes.coerceAtLeast(0))
     }
 
-    private fun findMatchingChapter(
-        targetPath: String,
-        normalizedTarget: String,
-        chapters: List<Chapter>
-    ): Chapter? {
-        if (chapters.isEmpty()) return null
-        val normTarget = ReaderPathMath.normalizePath(targetPath)
-        chapters.find { ch ->
-            val primary = ch.primaryResourcePath ?: ch.resourcePath
-            primary != null && ReaderPathMath.normalizePath(primary).equals(normTarget, ignoreCase = true)
-        }?.let { return it }
-
-        return chapters.find { ch ->
-            val primary = ch.primaryResourcePath?.substringBefore('#')
-            (primary != null && ReaderPathMath.normalizePath(primary).equals(normalizedTarget, ignoreCase = true)) ||
-                ch.resourcePaths.any { path ->
-                    ReaderPathMath.normalizePath(path.substringBefore('#')).equals(normalizedTarget, ignoreCase = true)
-                }
-        }
-    }
-
     fun processChapterBundleJson(
         archive: BookArchive,
         bookId: Long,
@@ -106,25 +85,27 @@ class EpubChapterPipeline(
         val allIllustrations = mutableListOf<BookIllustration>()
         var nextBlockIndex = 0
         for (path in targetPaths) {
-            val rawHtml = archive.readText(path)
-            if (!rawHtml.contains("<img", ignoreCase = true) && !rawHtml.contains("<image", ignoreCase = true)) {
-                continue
+            val rawHtml = runCatching { archive.readTextLenient(path) }.getOrNull()
+            val hasImgTag = rawHtml != null && (
+                rawHtml.contains("<img", ignoreCase = true) || rawHtml.contains("<image", ignoreCase = true)
+                )
+            if (hasImgTag) {
+                val doc = Jsoup.parse(transformHtml(rawHtml!!))
+                val (_, illusts) = rebaseAndCollect(
+                    doc = doc,
+                    chapterFilePath = path,
+                    archive = archive,
+                    bookId = bookId,
+                    chapterIndex = chapter.index,
+                    chapterTitle = chapter.title,
+                    rebaseUrls = true,
+                    collectIllustrations = true,
+                    resourcePrefix = "/",
+                    initialBlockIndex = nextBlockIndex
+                )
+                allIllustrations.addAll(illusts)
+                nextBlockIndex += illusts.size
             }
-            val doc = Jsoup.parse(transformHtml(rawHtml))
-            val (_, illusts) = rebaseAndCollect(
-                doc = doc,
-                chapterFilePath = path,
-                archive = archive,
-                bookId = bookId,
-                chapterIndex = chapter.index,
-                chapterTitle = chapter.title,
-                rebaseUrls = true,
-                collectIllustrations = true,
-                resourcePrefix = "/",
-                initialBlockIndex = nextBlockIndex
-            )
-            allIllustrations.addAll(illusts)
-            nextBlockIndex += illusts.size
         }
         return allIllustrations
     }
@@ -248,9 +229,11 @@ class EpubChapterPipeline(
         val doc: Document
         val hasVisibleText: Boolean
         val chapterIllustrations: List<BookIllustration>
+        val fixedViewport: Pair<Int, Int>?
 
         if (splitPaths.size > 1) {
             doc = mergeSplitHtml(archive, splitPaths, chapterIndex, bookId, resourcePrefix)
+            fixedViewport = null
             val (hasText, illusts) = rebaseAndCollect(
                 doc = doc,
                 chapterFilePath = splitPaths.first(),
@@ -265,8 +248,9 @@ class EpubChapterPipeline(
             hasVisibleText = hasText
             chapterIllustrations = illusts
         } else {
-            val rawHtml = archive.readText(normalizedTarget)
+            val rawHtml = archive.readTextLenient(normalizedTarget)
             doc = Jsoup.parse(transformHtml(rawHtml))
+            fixedViewport = extractFixedLayoutViewport(doc)
             sanitizeDocument(doc)
             val (hasText, illusts) = rebaseAndCollect(
                 doc = doc,
@@ -281,69 +265,24 @@ class EpubChapterPipeline(
             )
             hasVisibleText = hasText
             chapterIllustrations = illusts
+            hoistBodyStylesToHead(doc)
             for (styleEl in doc.select("head style")) {
                 styleEl.attr("data-chapter-index", chapterIndex.toString())
             }
-            for (linkEl in doc.select("head link[rel=stylesheet]")) {
+            for (linkEl in doc.select("head link[rel~=stylesheet]")) {
                 linkEl.attr("data-chapter-index", chapterIndex.toString())
             }
         }
 
         val isSingleIllustration = chapterIllustrations.size == 1 && !hasVisibleText
         val section = ensureStageSection(doc, chapterIndex, isSingleIllustration)
-        val bundlePayload = buildBundlePayload(doc, section, chapterIndex)
+        val bundlePayload = buildBundlePayload(doc, section, chapterIndex, fixedViewport)
         val bundleJson = ReaderJson.encodeToString(ChapterBundlePayload.serializer(), bundlePayload)
         val fullHtml = if (includeFullHtml) doc.outerHtml() else null
         val cached = CachedChapter(bundleJson = bundleJson, fullHtml = fullHtml)
         processedChapterCache.put(htmlCacheKey, cached)
         return cached
     }
-
-    private fun buildBundlePayload(
-        doc: Document,
-        section: Element?,
-        chapterIndex: Int
-    ): ChapterBundlePayload {
-        val externalCssUrls = doc.head()?.select("link[rel=stylesheet]")
-            ?.mapNotNull { it.attr("href").trim().takeIf(::isSafeLocalStylesheetUrl) }
-            ?.distinct()
-            .orEmpty()
-        val inlineCss = doc.head()?.select("style")
-            ?.mapNotNull {
-                sanitizeCss(it.data().replace(CHARSET_DIRECTIVE_REGEX, "")).trim().takeIf(String::isNotEmpty)
-            }
-            ?.joinToString("\n")
-            .orEmpty()
-        val bodyClasses = doc.body()?.classNames()
-            ?.filter { cls ->
-                !cls.startsWith("mr-") &&
-                    cls != "paged-mode" &&
-                    cls != "scroll-mode" &&
-                    cls != "writing-horizontal" &&
-                    cls != "writing-vertical-rl" &&
-                    cls != "progression-ltr" &&
-                    cls != "progression-rtl" &&
-                    cls != "dark-mode" &&
-                    cls != "hide-scrollbar"
-            }
-            .orEmpty()
-        val sectionHtml = section?.outerHtml() ?: doc.body()?.html().orEmpty()
-        return ChapterBundlePayload(
-            chapterIndex = chapterIndex,
-            externalCssUrls = externalCssUrls,
-            inlineCss = inlineCss,
-            bodyClasses = bodyClasses,
-            sectionHtml = sectionHtml
-        )
-    }
-
-    private fun normalizeResourcePrefix(prefix: String): String {
-        val trimmed = prefix.trim()
-        if (trimmed.isEmpty() || trimmed == "/") return "/"
-        val withLeading = if (trimmed.startsWith("/")) trimmed else "/$trimmed"
-        return if (withLeading.endsWith("/")) withLeading else "$withLeading/"
-    }
-
 
     /**
      * 将正文节点包装入规范的标准章节节点结构 (`<section class="mr-chapter">`)。
@@ -358,43 +297,6 @@ class EpubChapterPipeline(
         return doc.outerHtml()
     }
 
-    private fun ensureStageSection(
-        doc: Document,
-        chapterIndex: Int,
-        isSingleIllustration: Boolean = false
-    ): Element? {
-        val body = doc.body() ?: return null
-
-        val singleIllustClass = if (isSingleIllustration) " mr-single-illustration-chapter" else ""
-
-        // 若正文已具备标准 section.mr-chapter，补齐属性后返回，杜绝重复嵌套
-        val existingSection = body.selectFirst("section.mr-chapter")
-        if (existingSection != null) {
-            existingSection.attr("id", "chapter-$chapterIndex")
-            existingSection.attr("data-chapter-index", chapterIndex.toString())
-            if (isSingleIllustration && !existingSection.hasClass("mr-single-illustration-chapter")) {
-                existingSection.addClass("mr-single-illustration-chapter")
-            }
-            return existingSection
-        }
-
-        val section = doc.createElement("section")
-        val bodyClass = body.className().trim()
-        val baseClass = if (bodyClass.isNotEmpty()) "mr-chapter $bodyClass" else "mr-chapter"
-        val sectionClass = "$baseClass$singleIllustClass"
-        section.attr("class", sectionClass)
-        section.attr("id", "chapter-$chapterIndex")
-        section.attr("data-chapter-index", chapterIndex.toString())
-
-        val childNodes = body.childNodes().toList()
-        for (node in childNodes) {
-            section.appendChild(node)
-        }
-        body.appendChild(section)
-
-        return section
-    }
-
     /**
      * 合并多分卷 HTML 切片。
      * 在各自原始路径下完成 URL 绝对化变基后，将后续切片的样式和正文节点无损追加到首个分卷中。
@@ -407,62 +309,34 @@ class EpubChapterPipeline(
         resourcePrefix: String = "/"
     ): Document {
         val firstPath = splitPaths.first()
-        val primaryDoc = Jsoup.parse(transformHtml(archive.readText(firstPath)))
+        val primaryDoc = Jsoup.parse(transformHtml(archive.readTextLenient(firstPath)))
         sanitizeDocument(primaryDoc)
         rebaseRelativeUrls(primaryDoc, firstPath, archive, bookId, resourcePrefix)
+        hoistBodyStylesToHead(primaryDoc)
         for (styleEl in primaryDoc.select("head style")) {
             styleEl.attr("data-chapter-index", chapterIndex.toString())
         }
-        for (linkEl in primaryDoc.select("head link[rel=stylesheet]")) {
+        for (linkEl in primaryDoc.select("head link[rel~=stylesheet]")) {
             linkEl.attr("data-chapter-index", chapterIndex.toString())
         }
-        val appendedStylesheetHrefs = primaryDoc.select("head link[rel=stylesheet]")
+        val appendedStylesheetHrefs = primaryDoc.select("head link[rel~=stylesheet]")
             .mapNotNullTo(HashSet()) { it.attr("href").takeIf(String::isNotEmpty) }
 
         for (i in 1 until splitPaths.size) {
             val partPath = splitPaths[i]
-            val partDoc = Jsoup.parse(transformHtml(archive.readText(partPath)))
+            val partRawHtml = runCatching { archive.readTextLenient(partPath) }.getOrNull() ?: continue
+            val partDoc = Jsoup.parse(transformHtml(partRawHtml))
             sanitizeDocument(partDoc)
             rebaseRelativeUrls(partDoc, partPath, archive, bookId, resourcePrefix)
+            hoistBodyStylesToHead(partDoc)
 
-            val prefix = "part${i}_"
-            val fragmentAttrs = listOf("href", "xlink:href")
-            val urlRefAttrs = listOf("fill", "stroke", "clip-path", "filter", "marker-start", "marker-mid", "marker-end")
-            // 仅重写指向本分卷内部 id 的引用；指向其他分卷或全书公共锚点的引用必须原样保留
-            val localIds = partDoc.select("[id]").mapNotNullTo(HashSet()) { it.id().takeIf(String::isNotEmpty) }
-
-            // 必须先于节点搬移执行：appendChild 会把节点从 partDoc 摘除，之后遍历将无法再访问分卷正文
-            partDoc.traverse(object : org.jsoup.select.NodeVisitor {
-                override fun head(node: org.jsoup.nodes.Node, depth: Int) {
-                    if (node !is org.jsoup.nodes.Element) return
-                    if (node.hasAttr("id")) {
-                        node.attr("id", prefix + node.attr("id"))
-                    }
-                    for (attr in fragmentAttrs) {
-                        val value = node.attr(attr)
-                        if (value.startsWith("#") && localIds.contains(value.substring(1))) {
-                            node.attr(attr, "#" + prefix + value.substring(1))
-                        }
-                    }
-                    for (attr in urlRefAttrs) {
-                        val value = node.attr(attr)
-                        if (value.startsWith("url(#")) {
-                            val targetId = value.removePrefix("url(#").substringBefore(')')
-                            if (localIds.contains(targetId)) {
-                                node.attr(attr, value.replaceFirst("url(#", "url(#$prefix"))
-                            }
-                        }
-                    }
-                }
-
-                override fun tail(node: org.jsoup.nodes.Node, depth: Int) = Unit
-            })
+            scopeSplitPartIds(partDoc, "part${i}_")
 
             for (styleEl in partDoc.select("head style")) {
                 styleEl.attr("data-chapter-index", chapterIndex.toString())
                 primaryDoc.head()?.appendChild(styleEl)
             }
-            for (linkEl in partDoc.select("head link[rel=stylesheet]")) {
+            for (linkEl in partDoc.select("head link[rel~=stylesheet]")) {
                 linkEl.attr("data-chapter-index", chapterIndex.toString())
                 val href = linkEl.attr("href")
                 if (href.isEmpty() || appendedStylesheetHrefs.add(href)) {
@@ -561,21 +435,32 @@ class EpubChapterPipeline(
                     }
                     val src = node.attr("src").trim()
                     val resolvedPath = when {
-                        src.startsWith(normPrefix) -> src.removePrefix(normPrefix)
+                        src.startsWith(normPrefix) -> {
+                            val rawTail = src.removePrefix(normPrefix).substringBefore('#').substringBefore('?')
+                            ReaderPathMath.normalizePath(ReaderPathMath.safeDecodeUrl(rawTail))
+                        }
                         src.startsWith("/") -> {
                             val stripped = src.removePrefix("/")
+                            val decoded = ReaderPathMath.normalizePath(
+                                ReaderPathMath.safeDecodeUrl(stripped.substringBefore('#').substringBefore('?'))
+                            )
                             if (rebaseUrls && normPrefix != "/") {
-                                node.attr("src", "$normPrefix$stripped")
+                                node.attr("src", "$normPrefix${ReaderPathMath.encodePathSegments(decoded)}")
                             }
-                            stripped
+                            decoded
                         }
                         rebaseUrls && isRelativeResourceUrl(src) -> {
-                            val resolved = ReaderPathMath.resolveRelative(baseDir, src)
-                            node.attr("src", "$normPrefix$resolved")
+                            val rawWithoutSuffix = src.substringBefore('#').substringBefore('?')
+                            val suffix = src.removePrefix(rawWithoutSuffix)
+                            val decodedRel = ReaderPathMath.safeDecodeUrl(rawWithoutSuffix)
+                            val resolved = ReaderPathMath.resolveRelative(baseDir, decodedRel)
+                            node.attr("src", "$normPrefix${ReaderPathMath.encodePathSegments(resolved)}$suffix")
                             resolved
                         }
                         rebaseUrls -> null
-                        else -> src
+                        else -> ReaderPathMath.normalizePath(
+                            ReaderPathMath.safeDecodeUrl(src.substringBefore('#').substringBefore('?'))
+                        )
                     }
                     var w = node.attr("width").toIntOrNull() ?: 0
                     var h = node.attr("height").toIntOrNull() ?: 0
@@ -648,25 +533,58 @@ class EpubChapterPipeline(
                 if (!rebaseUrls) return
 
                 when (tag) {
+                    "a", "area" -> {
+                        rebaseNavigationHref(node, baseDir, normPrefix)
+                    }
                     "source" -> {
                         rebaseAttr(node, "src", baseDir, normPrefix)
                         rebaseSrcset(node, baseDir, normPrefix)
                     }
                     "image" -> {
-                        val href = node.attr("href").trim()
-                        if (href.isNotEmpty() && isRelativeResourceUrl(href)) {
-                            node.attr("href", "$normPrefix${ReaderPathMath.resolveRelative(baseDir, href)}")
-                        }
-                        val xlinkHref = node.attr("xlink:href").trim()
-                        if (xlinkHref.isNotEmpty()) {
-                            if (isRelativeResourceUrl(xlinkHref)) {
-                                val resolved = ReaderPathMath.resolveRelative(baseDir, xlinkHref)
-                                node.attr("xlink:href", "$normPrefix$resolved")
-                                if (!node.hasAttr("href")) {
-                                    node.attr("href", "$normPrefix$resolved")
+                        val rawHref = node.attr("href").trim().ifEmpty { node.attr("xlink:href").trim() }
+                        val resolvedSvgImgPath: String? = when {
+                            rawHref.startsWith(normPrefix) -> {
+                                ReaderPathMath.normalizePath(
+                                    ReaderPathMath.safeDecodeUrl(
+                                        rawHref.removePrefix(normPrefix).substringBefore('#').substringBefore('?')
+                                    )
+                                )
+                            }
+                            rawHref.isNotEmpty() && isRelativeResourceUrl(rawHref) -> {
+                                val decodedRel = ReaderPathMath.safeDecodeUrl(
+                                    rawHref.substringBefore('#').substringBefore('?')
+                                )
+                                val resolved = ReaderPathMath.resolveRelative(baseDir, decodedRel)
+                                val encodedUrl = "$normPrefix${ReaderPathMath.encodePathSegments(resolved)}"
+                                if (node.hasAttr("href")) node.attr("href", encodedUrl)
+                                if (node.hasAttr("xlink:href")) node.attr("xlink:href", encodedUrl)
+                                if (!node.hasAttr("href")) node.attr("href", encodedUrl)
+                                resolved
+                            }
+                            else -> {
+                                val xlinkHref = node.attr("xlink:href").trim()
+                                if (xlinkHref.isNotEmpty() && !node.hasAttr("href")) {
+                                    node.attr("href", xlinkHref)
                                 }
-                            } else if (!node.hasAttr("href")) {
-                                node.attr("href", xlinkHref)
+                                null
+                            }
+                        }
+                        if (collectIllustrations && archive != null && !resolvedSvgImgPath.isNullOrEmpty()) {
+                            val dims = resolveImageDimensions(archive, resolvedSvgImgPath, bookId)
+                            val w = dims?.first ?: node.attr("width").toFloatOrNull()?.toInt() ?: 0
+                            val h = dims?.second ?: node.attr("height").toFloatOrNull()?.toInt() ?: 0
+                            if (w > 0 && h > 0 && isQualifyingIllustration(w, h)) {
+                                illustrations.add(
+                                    BookIllustration(
+                                        path = resolvedSvgImgPath,
+                                        chapterIndex = chapterIndex,
+                                        chapterTitle = chapterTitle,
+                                        alt = null,
+                                        width = w,
+                                        height = h,
+                                        blockIndex = blockIdx++
+                                    )
+                                )
                             }
                         }
                     }
@@ -676,8 +594,8 @@ class EpubChapterPipeline(
                         }
                     }
                     "use" -> {
-                        rebaseFragmentAttr(node, "href", baseDir, normPrefix)
-                        rebaseFragmentAttr(node, "xlink:href", baseDir, normPrefix)
+                        rebaseAttr(node, "href", baseDir, normPrefix)
+                        rebaseAttr(node, "xlink:href", baseDir, normPrefix)
                         if (node.hasAttr("xlink:href") && !node.hasAttr("href")) {
                             node.attr("href", node.attr("xlink:href"))
                         }
@@ -705,171 +623,9 @@ class EpubChapterPipeline(
         return Pair(hasVisibleText, illustrations)
     }
 
-    private fun rebaseAttr(el: org.jsoup.nodes.Element, attr: String, baseDir: String, normPrefix: String) {
-        val value = el.attr(attr).trim()
-        if (value.isNotEmpty() && isRelativeResourceUrl(value)) {
-            el.attr(attr, "$normPrefix${ReaderPathMath.resolveRelative(baseDir, value)}")
-        }
-    }
+    internal fun transformHtml(html: String): String = normalizeRawChapterHtml(html)
 
-    private fun rebaseFragmentAttr(el: org.jsoup.nodes.Element, attr: String, baseDir: String, normPrefix: String) {
-        val value = el.attr(attr).trim()
-        if (value.isNotEmpty() && isRelativeResourceUrl(value)) {
-            val pathWithoutSuffix = value.substringBefore('#').substringBefore('?')
-            val suffix = value.removePrefix(pathWithoutSuffix)
-            val resolved = ReaderPathMath.resolveRelative(baseDir, pathWithoutSuffix)
-            el.attr(attr, "$normPrefix$resolved$suffix")
-        }
-    }
-
-    private fun rebaseSrcset(el: org.jsoup.nodes.Element, baseDir: String, normPrefix: String) {
-        val srcset = el.attr("srcset").trim()
-        if (srcset.isNotEmpty()) {
-            val parts = srcset.split(",").map { part ->
-                val trimmed = part.trim()
-                val spaceIdx = trimmed.indexOfFirst { it.isWhitespace() }
-                val url = if (spaceIdx != -1) trimmed.substring(0, spaceIdx) else trimmed
-                val descriptor = if (spaceIdx != -1) trimmed.substring(spaceIdx) else ""
-                if (isRelativeResourceUrl(url)) {
-                    val resolved = ReaderPathMath.resolveRelative(baseDir, url)
-                    "$normPrefix$resolved$descriptor"
-                } else {
-                    part
-                }
-            }
-            el.attr("srcset", parts.joinToString(", "))
-        }
-    }
-
-    private fun rebaseCssUrls(css: String, baseDir: String, normPrefix: String): String {
-        return CSS_URL_REGEX.replace(css) { match ->
-            val quote = match.groupValues[1]
-            val rawUrl = match.groupValues[2].trim()
-            if (isRelativeResourceUrl(rawUrl)) {
-                val pathWithoutSuffix = rawUrl.substringBefore('#').substringBefore('?')
-                val suffix = rawUrl.removePrefix(pathWithoutSuffix)
-                val resolved = ReaderPathMath.resolveRelative(baseDir, pathWithoutSuffix)
-                "url($quote$normPrefix$resolved$suffix$quote)"
-            } else {
-                match.value
-            }
-        }
-    }
-
-    private fun isRelativeResourceUrl(url: String): Boolean {
-        val trimmed = url.trim()
-        if (trimmed.isEmpty()) return false
-        if (trimmed.startsWith("http://", ignoreCase = true) ||
-            trimmed.startsWith("https://", ignoreCase = true) ||
-            trimmed.startsWith("data:", ignoreCase = true) ||
-            trimmed.startsWith("blob:", ignoreCase = true) ||
-            trimmed.startsWith("javascript:", ignoreCase = true) ||
-            trimmed.startsWith("/") ||
-            trimmed.startsWith("#")
-        ) {
-            return false
-        }
-        return true
-    }
-
-    /**
-     * 对 HTML 执行纯文本正则清洗与标签结构规范化。
-     */
-    internal fun transformHtml(html: String): String {
-        var result = html
-
-        // 移除 XML Prolog 声明（如 <?xml version="1.0"...?>），避免触发严格 XML 解析器错误
-        result = result.removePrefix("\uFEFF")
-        val firstNonWs = result.indexOfFirst { !it.isWhitespace() }
-        if (firstNonWs != -1 && result.startsWith("<?xml", firstNonWs, ignoreCase = true)) {
-            val xmlEnd = result.indexOf("?>", firstNonWs)
-            if (xmlEnd != -1) {
-                result = result.substring(xmlEnd + 2)
-            }
-        }
-
-        if (result.contains("<svg", ignoreCase = true)) {
-            result = result.replace(SVG_IMAGE_WRAPPER_REGEX) { match ->
-                val hrefVal = match.groupValues[1]
-                """<img src=$hrefVal class="viewport-img" decoding="async" loading="eager" alt="" />"""
-            }
-        }
-
-        return result
-    }
-
-    internal fun sanitizeDocument(doc: Document) {
-        doc.select(DISALLOWED_ELEMENTS_SELECTOR).remove()
-        for (el in doc.allElements.toList()) {
-            if (el !== doc) {
-                sanitizeElement(el)
-            }
-        }
-    }
-
-    private fun sanitizeElement(el: Element) {
-        val tag = el.normalName()
-        if (tag == "link" && el.attr("rel").trim().lowercase() != "stylesheet") {
-            el.remove()
-            return
-        }
-        sanitizeElementAttributes(el, tag)
-        if (tag == "style") {
-            val cleanedCss = sanitizeCss(el.data())
-            el.empty().appendChild(DataNode(cleanedCss))
-        }
-    }
-
-    private fun sanitizeElementAttributes(el: Element, tag: String) {
-        val attrsToRemove = mutableListOf<String>()
-        val isAnchor = tag == "a" || tag == "area"
-        for (attr in el.attributes().asList()) {
-            val key = attr.key
-            val lowerKey = key.lowercase()
-            if (shouldRemoveAttribute(lowerKey, attr.value, isAnchor)) {
-                attrsToRemove.add(key)
-            } else if (lowerKey == "srcset") {
-                val cleaned = sanitizeSrcset(attr.value)
-                if (cleaned.isEmpty()) attrsToRemove.add(key) else el.attr(key, cleaned)
-            } else if (lowerKey == "style") {
-                val cleaned = sanitizeCss(attr.value)
-                if (cleaned.isBlank()) attrsToRemove.add(key) else el.attr(key, cleaned)
-            }
-        }
-        for (key in attrsToRemove) {
-            el.removeAttr(key)
-        }
-    }
-
-    private fun shouldRemoveAttribute(lowerKey: String, value: String, isAnchor: Boolean): Boolean {
-        if (lowerKey.startsWith("on") || lowerKey == "srcdoc" || lowerKey == "formaction") {
-            return true
-        }
-        return when (lowerKey) {
-            "src", "poster", "data", "background" -> !isSafeResourceUrl(value)
-            "href", "xlink:href" -> !(if (isAnchor) isSafeNavigationHref(value) else isSafeResourceUrl(value))
-            else -> false
-        }
-    }
-
-    private fun isSafeLocalStylesheetUrl(url: String): Boolean {
-        val trimmed = url.trim()
-        if (trimmed.isEmpty()) return false
-        if (trimmed.startsWith("//") || trimmed.contains("..")) return false
-        return trimmed.startsWith("/") && !hasDisallowedScheme(trimmed)
-    }
-
-    private fun sanitizeSrcset(srcset: String): String {
-        return srcset.split(",")
-            .mapNotNull { part ->
-                val trimmed = part.trim()
-                if (trimmed.isEmpty()) return@mapNotNull null
-                val spaceIdx = trimmed.indexOfFirst { it.isWhitespace() }
-                val url = if (spaceIdx != -1) trimmed.substring(0, spaceIdx) else trimmed
-                if (isSafeResourceUrl(url)) trimmed else null
-            }
-            .joinToString(", ")
-    }
+    internal fun sanitizeDocument(doc: Document) = sanitizeChapterDocument(doc)
 
     /**
      * 解析指定图片资源的真实固有像素宽高。
@@ -891,138 +647,502 @@ class EpubChapterPipeline(
     companion object {
         const val DEFAULT_CACHE_BYTES = 32 * 1024 * 1024
 
-        private const val MIN_ILLUSTRATION_DIMENSION = 120
-        private const val MIN_ILLUSTRATION_AREA = 36_000L
-        private const val MAX_ILLUSTRATION_ASPECT_RATIO = 5.5f
+        internal fun isSafeResourceUrl(rawUrl: String): Boolean = checkSafeResourceUrl(rawUrl)
 
-        private const val DISALLOWED_ELEMENTS_SELECTOR =
-            "script, iframe, frame, frameset, object, embed, applet, base, meta, " +
-                "form, input, button, textarea, select, foreignObject, animate, animateMotion, animateTransform, set"
+        internal fun isSafeNavigationHref(rawUrl: String): Boolean = checkSafeNavigationHref(rawUrl)
 
-        private val SAFE_DATA_IMAGE_REGEX = Regex(
-            """^data:image/(png|jpeg|jpg|gif|webp|avif|bmp);base64,[A-Za-z0-9+/=\s]+$""",
-            RegexOption.IGNORE_CASE
-        )
+        internal fun sanitizeCss(css: String): String = cleanCssPayload(css)
 
-        private val SAFE_DATA_FONT_REGEX = Regex(
-            """^data:(font/(woff2?|ttf|otf)|application/(font-woff2?|x-font-ttf|vnd\.ms-opentype));base64,[A-Za-z0-9+/=\s]+$""",
-            RegexOption.IGNORE_CASE
-        )
+        internal fun rebaseRootAbsoluteCssUrls(css: String, resourcePrefix: String): String =
+            rebaseExternalRootCssUrls(css, resourcePrefix)
 
-        private val SCHEME_PREFIX_REGEX = Regex("""^[a-zA-Z][a-zA-Z0-9+.-]*:""")
+        internal fun isQualifyingIllustration(width: Int, height: Int): Boolean =
+            checkQualifyingIllustration(width, height)
 
-        private val CSS_IMPORT_REGEX = Regex(
-            """@import\s+(?:url\(\s*['"]?([^'")]+)['"]?\s*\)|['"]([^'"]+)['"])[^;]*;?""",
-            RegexOption.IGNORE_CASE
-        )
-
-        private fun normalizeUrlForSchemeCheck(rawUrl: String): String =
-            rawUrl.filterNot { it.isWhitespace() || it.code < 0x20 }.trim()
-
-        private fun hasDisallowedScheme(rawUrl: String): Boolean {
-            val normalized = normalizeUrlForSchemeCheck(rawUrl)
-            if (normalized.startsWith("//")) return true
-            return SCHEME_PREFIX_REGEX.containsMatchIn(normalized)
-        }
-
-        internal fun isSafeResourceUrl(rawUrl: String): Boolean {
-            val normalized = normalizeUrlForSchemeCheck(rawUrl)
-            if (normalized.isEmpty()) return false
-            if (normalized.startsWith("#")) return true
-            if (SAFE_DATA_IMAGE_REGEX.matches(normalized) || SAFE_DATA_FONT_REGEX.matches(normalized)) return true
-            if (hasDisallowedScheme(normalized)) return false
-            return true
-        }
-
-        internal fun isSafeNavigationHref(rawUrl: String): Boolean {
-            val normalized = normalizeUrlForSchemeCheck(rawUrl)
-            if (normalized.isEmpty()) return false
-            if (normalized.startsWith("#")) return true
-            val match = SCHEME_PREFIX_REGEX.find(normalized) ?: return !normalized.startsWith("//")
-            val scheme = match.value.removeSuffix(":").lowercase()
-            return scheme == "http" || scheme == "https" || scheme == "mailto"
-        }
-
-        internal fun sanitizeCss(css: String): String {
-            if (css.isEmpty()) return css
-            var result = CSS_IMPORT_REGEX.replace(css) { match ->
-                val target = (match.groupValues[1].ifEmpty { match.groupValues[2] }).trim()
-                if (isSafeResourceUrl(target)) match.value else ""
-            }
-            if (result.contains("url(", ignoreCase = true)) {
-                result = CSS_URL_REGEX.replace(result) { match ->
-                    val rawUrl = match.groupValues[2].trim()
-                    if (isSafeResourceUrl(rawUrl)) match.value else "url(\"\")"
-                }
-            }
-            return result
-        }
-
-        /**
-         * 插图几何尺寸与比例过滤规则，剔除细长分割线、装饰性小图标与非标比例位图。
-         */
-        internal fun isQualifyingIllustration(width: Int, height: Int): Boolean {
-            if (width < MIN_ILLUSTRATION_DIMENSION || height < MIN_ILLUSTRATION_DIMENSION) return false
-            if (width.toLong() * height.toLong() < MIN_ILLUSTRATION_AREA) return false
-            val maxDim = maxOf(width, height).toFloat()
-            val minDim = minOf(width, height).toFloat()
-            if (maxDim / minDim > MAX_ILLUSTRATION_ASPECT_RATIO) return false
-            return true
-        }
-
-        private val SVG_IMAGE_WRAPPER_REGEX = Regex(
-            """<svg\b[^>]*>\s*<image\b[^>]*?(?:xlink:href|href)=(["'][^"']+?["'])[^>]*?\/?>\s*(?:<\/image>\s*)?<\/svg>""",
-            RegexOption.IGNORE_CASE
-        )
-
-        private val CSS_URL_REGEX = Regex(
-            """url\(\s*(['"]?)(.*?)\1\s*\)""",
-            RegexOption.IGNORE_CASE
-        )
-
-        private val CHARSET_DIRECTIVE_REGEX = Regex(
-            """@charset\s+["'][^"']*["'];?""",
-            RegexOption.IGNORE_CASE
-        )
-
-        private val DECORATIVE_TOKEN_REGEX = Regex(
-            """\b(gaiji|emoji|ornament|divider|icon|line|logo|badge|bullet)\b""",
-            RegexOption.IGNORE_CASE
-        )
-
-        private const val MAX_REPEATED_CHAPTER_OCCURRENCES = 3
-
-        /**
-         * 聚合全书各章节插图，按物理阅读顺序去重并剔除跨章节重复出现的章头装饰徽标。
-         */
         fun aggregateBookIllustrations(
             chapterIllustrations: List<List<BookIllustration>>,
             coverPath: String? = null
-        ): List<BookIllustration> {
-            val normCover = coverPath?.let { ReaderPathMath.normalizePath(it).lowercase() }
-            val chapterOccurrences = mutableMapOf<String, Int>()
-            for (chList in chapterIllustrations) {
-                val uniqueInChapter = chList.map { it.path.lowercase() }.toSet()
-                for (p in uniqueInChapter) {
-                    chapterOccurrences[p] = (chapterOccurrences[p] ?: 0) + 1
-                }
-            }
+        ): List<BookIllustration> = mergeBookIllustrations(chapterIllustrations, coverPath)
+    }
+}
 
-            val added = mutableSetOf<String>()
-            val result = mutableListOf<BookIllustration>()
-            for (chList in chapterIllustrations) {
-                for (illust in chList) {
-                    val key = illust.path.lowercase()
-                    if (key in added) continue
-                    val isCover = normCover != null && key == normCover
-                    if (!isCover && (chapterOccurrences[key] ?: 0) >= MAX_REPEATED_CHAPTER_OCCURRENCES) {
-                        continue
-                    }
-                    added.add(key)
-                    result.add(illust)
-                }
-            }
-            return result
+private const val MIN_ILLUSTRATION_DIMENSION = 120
+private const val MIN_ILLUSTRATION_AREA = 36_000L
+private const val MAX_ILLUSTRATION_ASPECT_RATIO = 5.5f
+private const val MAX_REPEATED_CHAPTER_OCCURRENCES = 3
+
+private const val DISALLOWED_ELEMENTS_SELECTOR =
+    "script, iframe, frame, frameset, object, embed, applet, base, meta, " +
+        "form, input, button, textarea, select, foreignObject, animate, animateMotion, animateTransform, set"
+
+private val SAFE_DATA_IMAGE_REGEX = Regex(
+    """^data:image/(png|jpeg|jpg|gif|webp|avif|bmp|svg\+xml);base64,[A-Za-z0-9+/=\s]+$""",
+    RegexOption.IGNORE_CASE
+)
+
+private val SAFE_DATA_FONT_REGEX = Regex(
+    """^data:(font/(woff2?|ttf|otf)|application/(font-woff2?|x-font-ttf|vnd\.ms-opentype));base64,[A-Za-z0-9+/=\s]+$""",
+    RegexOption.IGNORE_CASE
+)
+
+private val SCHEME_PREFIX_REGEX = Regex("""^[a-zA-Z][a-zA-Z0-9+.-]*:""")
+
+private val CSS_IMPORT_REGEX = Regex(
+    """@import\s+(?:url\(\s*['"]?([^'")]+)['"]?\s*\)|['"]([^'"]+)['"])[^;]*;?""",
+    RegexOption.IGNORE_CASE
+)
+
+private val VIEWPORT_WIDTH_REGEX = Regex("""\bwidth\s*=\s*(\d+)""", RegexOption.IGNORE_CASE)
+private val VIEWPORT_HEIGHT_REGEX = Regex("""\bheight\s*=\s*(\d+)""", RegexOption.IGNORE_CASE)
+
+private val SELF_CLOSING_NON_VOID_HTML_TAG_REGEX = Regex(
+    "<(title|script|style|div|p|span|a|section|article|aside|header|footer|nav|main|" +
+        "h[1-6]|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|td|th|blockquote|pre|code|" +
+        "em|strong|b|i|u|s|sub|sup|ruby|rt|rp|figure|figcaption|iframe|object|textarea|" +
+        """select|button|label|canvas|video|audio)\b((?:[^>"']|"[^"]*"|'[^']*')*?)\s*/>""",
+    RegexOption.IGNORE_CASE
+)
+
+private val SVG_IMAGE_WRAPPER_REGEX = Regex(
+    """<svg\b[^>]*>\s*(?:<(?:title|desc)\b[^>]*>[\s\S]*?</(?:title|desc)>\s*)*""" +
+        """(?:<g\b[^>]*>\s*)?<image\b[^>]*?(?:xlink:href|href)=(["'][^"']+?["'])[^>]*?\/?>""" +
+        """\s*(?:<\/image>\s*)?(?:<\/g>\s*)?<\/svg>""",
+    RegexOption.IGNORE_CASE
+)
+
+private val CSS_URL_REGEX = Regex("""url\(\s*(['"]?)(.*?)\1\s*\)""", RegexOption.IGNORE_CASE)
+private val CHARSET_DIRECTIVE_REGEX = Regex("""@charset\s+["'][^"']*["'];?""", RegexOption.IGNORE_CASE)
+private val DECORATIVE_TOKEN_REGEX = Regex(
+    """\b(gaiji|emoji|ornament|divider|icon|line|logo|badge|bullet)\b""",
+    RegexOption.IGNORE_CASE
+)
+
+private fun normalizeUrlForSchemeCheck(rawUrl: String): String =
+    rawUrl.filterNot { it.isWhitespace() || it.code < 0x20 }.trim()
+
+private fun hasDisallowedScheme(rawUrl: String): Boolean {
+    val normalized = normalizeUrlForSchemeCheck(rawUrl)
+    if (normalized.startsWith("//")) return true
+    return SCHEME_PREFIX_REGEX.containsMatchIn(normalized)
+}
+
+private fun checkSafeResourceUrl(rawUrl: String): Boolean {
+    val normalized = normalizeUrlForSchemeCheck(rawUrl)
+    if (normalized.isEmpty()) return false
+    if (normalized.startsWith("#")) return true
+    if (SAFE_DATA_IMAGE_REGEX.matches(normalized) || SAFE_DATA_FONT_REGEX.matches(normalized)) return true
+    return !hasDisallowedScheme(normalized)
+}
+
+private fun checkSafeNavigationHref(rawUrl: String): Boolean {
+    val normalized = normalizeUrlForSchemeCheck(rawUrl)
+    if (normalized.isEmpty()) return false
+    if (normalized.startsWith("#")) return true
+    val match = SCHEME_PREFIX_REGEX.find(normalized) ?: return !normalized.startsWith("//")
+    val scheme = match.value.removeSuffix(":").lowercase()
+    return scheme == "http" || scheme == "https" || scheme == "mailto"
+}
+
+private fun cleanCssPayload(css: String): String {
+    if (css.isEmpty()) return css
+    var result = CSS_IMPORT_REGEX.replace(css) { match ->
+        val target = (match.groupValues[1].ifEmpty { match.groupValues[2] }).trim()
+        if (checkSafeResourceUrl(target)) match.value else ""
+    }
+    if (result.contains("url(", ignoreCase = true)) {
+        result = CSS_URL_REGEX.replace(result) { match ->
+            val rawUrl = match.groupValues[2].trim()
+            if (checkSafeResourceUrl(rawUrl)) match.value else "url(\"\")"
         }
     }
+    return result
+}
+
+private fun findMatchingChapter(
+    targetPath: String,
+    normalizedTarget: String,
+    chapters: List<Chapter>
+): Chapter? {
+    if (chapters.isEmpty()) return null
+    val normTarget = ReaderPathMath.normalizePath(targetPath)
+    chapters.find { ch ->
+        val primary = ch.primaryResourcePath ?: ch.resourcePath
+        primary != null && ReaderPathMath.normalizePath(primary).equals(normTarget, ignoreCase = true)
+    }?.let { return it }
+
+    return chapters.find { ch ->
+        val primary = ch.primaryResourcePath?.substringBefore('#')
+        (primary != null && ReaderPathMath.normalizePath(primary).equals(normalizedTarget, ignoreCase = true)) ||
+            ch.resourcePaths.any { path ->
+                ReaderPathMath.normalizePath(path.substringBefore('#')).equals(normalizedTarget, ignoreCase = true)
+            }
+    }
+}
+
+private fun scopeSplitPartIds(partDoc: Document, prefix: String) {
+    val fragmentAttrs = listOf("href", "xlink:href")
+    val urlRefAttrs = listOf("fill", "stroke", "clip-path", "filter", "marker-start", "marker-mid", "marker-end")
+    val localIds = partDoc.select("[id]").mapNotNullTo(HashSet()) { it.id().takeIf(String::isNotEmpty) }
+
+    partDoc.traverse(object : org.jsoup.select.NodeVisitor {
+        override fun head(node: org.jsoup.nodes.Node, depth: Int) {
+            if (node !is Element) return
+            if (node.hasAttr("id")) {
+                node.attr("id", prefix + node.attr("id"))
+            }
+            for (attr in fragmentAttrs) {
+                val value = node.attr(attr)
+                if (value.startsWith("#") && localIds.contains(value.substring(1))) {
+                    node.attr(attr, "#" + prefix + value.substring(1))
+                }
+            }
+            for (attr in urlRefAttrs) {
+                val value = node.attr(attr)
+                if (value.startsWith("url(#")) {
+                    val targetId = value.removePrefix("url(#").substringBefore(')')
+                    if (localIds.contains(targetId)) {
+                        node.attr(attr, value.replaceFirst("url(#", "url(#$prefix"))
+                    }
+                }
+            }
+        }
+
+        override fun tail(node: org.jsoup.nodes.Node, depth: Int) = Unit
+    })
+}
+
+private fun buildBundlePayload(
+    doc: Document,
+    section: Element?,
+    chapterIndex: Int,
+    fixedViewport: Pair<Int, Int>? = null
+): ChapterBundlePayload {
+    val externalCssUrls = doc.select("link[rel~=stylesheet]")
+        .mapNotNull { it.attr("href").trim().takeIf(::isSafeLocalStylesheetUrl) }
+        .distinct()
+    val inlineCss = doc.select("style")
+        .mapNotNull {
+            cleanCssPayload(it.data().replace(CHARSET_DIRECTIVE_REGEX, "")).trim().takeIf(String::isNotEmpty)
+        }
+        .joinToString("\n")
+    val bodyClasses = doc.body()?.classNames()
+        ?.filter { cls ->
+            !cls.startsWith("mr-") &&
+                cls != "paged-mode" &&
+                cls != "scroll-mode" &&
+                cls != "writing-horizontal" &&
+                cls != "writing-vertical-rl" &&
+                cls != "progression-ltr" &&
+                cls != "progression-rtl" &&
+                cls != "dark-mode" &&
+                cls != "hide-scrollbar"
+        }
+        .orEmpty()
+    val sectionHtml = section?.outerHtml() ?: doc.body()?.html().orEmpty()
+    val vpWidth = fixedViewport?.first ?: 0
+    val vpHeight = fixedViewport?.second ?: 0
+    return ChapterBundlePayload(
+        chapterIndex = chapterIndex,
+        externalCssUrls = externalCssUrls,
+        inlineCss = inlineCss,
+        bodyClasses = bodyClasses,
+        sectionHtml = sectionHtml,
+        isFixedLayout = vpWidth > 0 && vpHeight > 0,
+        viewportWidth = vpWidth,
+        viewportHeight = vpHeight
+    )
+}
+
+private fun extractFixedLayoutViewport(doc: Document): Pair<Int, Int>? {
+    val meta = doc.selectFirst("meta[name=viewport]") ?: return null
+    val content = meta.attr("content")
+    if (content.isBlank()) return null
+    val width = VIEWPORT_WIDTH_REGEX.find(content)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+    val height = VIEWPORT_HEIGHT_REGEX.find(content)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+    return if (width in 100..8192 && height in 100..8192) Pair(width, height) else null
+}
+
+private fun hoistBodyStylesToHead(doc: Document) {
+    val body = doc.body() ?: return
+    val head = doc.head() ?: return
+    for (styleEl in body.select("style").toList()) {
+        head.appendChild(styleEl)
+    }
+    for (linkEl in body.select("link[rel~=stylesheet]").toList()) {
+        head.appendChild(linkEl)
+    }
+}
+
+private fun normalizeResourcePrefix(prefix: String): String {
+    val trimmed = prefix.trim()
+    if (trimmed.isEmpty() || trimmed == "/") return "/"
+    val withLeading = if (trimmed.startsWith("/")) trimmed else "/$trimmed"
+    return if (withLeading.endsWith("/")) withLeading else "$withLeading/"
+}
+
+private fun ensureStageSection(
+    doc: Document,
+    chapterIndex: Int,
+    isSingleIllustration: Boolean = false
+): Element? {
+    val body = doc.body() ?: return null
+    val singleIllustClass = if (isSingleIllustration) " mr-single-illustration-chapter" else ""
+    val existingSection = body.selectFirst("section.mr-chapter")
+    if (existingSection != null) {
+        existingSection.attr("id", "chapter-$chapterIndex")
+        existingSection.attr("data-chapter-index", chapterIndex.toString())
+        if (isSingleIllustration && !existingSection.hasClass("mr-single-illustration-chapter")) {
+            existingSection.addClass("mr-single-illustration-chapter")
+        }
+        return existingSection
+    }
+
+    val section = doc.createElement("section")
+    val bodyClass = body.className().trim()
+    val baseClass = if (bodyClass.isNotEmpty()) "mr-chapter $bodyClass" else "mr-chapter"
+    section.attr("class", "$baseClass$singleIllustClass")
+    section.attr("id", "chapter-$chapterIndex")
+    section.attr("data-chapter-index", chapterIndex.toString())
+
+    val childNodes = body.childNodes().toList()
+    for (node in childNodes) {
+        section.appendChild(node)
+    }
+    body.appendChild(section)
+    return section
+}
+
+private fun rebaseExternalRootCssUrls(css: String, resourcePrefix: String): String {
+    if (css.isEmpty()) return css
+    val trimmedPrefix = resourcePrefix.trim()
+    if (trimmedPrefix.isEmpty() || trimmedPrefix == "/") return css
+    val normPrefix = (if (trimmedPrefix.startsWith("/")) trimmedPrefix else "/$trimmedPrefix")
+        .let { if (it.endsWith("/")) it else "$it/" }
+
+    var result = CSS_IMPORT_REGEX.replace(css) { match ->
+        val rawUrl = (match.groupValues[1].ifEmpty { match.groupValues[2] }).trim()
+        if (isRebasableRootCssUrl(rawUrl, normPrefix)) {
+            match.value.replace(rawUrl, "$normPrefix${rawUrl.removePrefix("/")}")
+        } else {
+            match.value
+        }
+    }
+    if (result.contains("url(", ignoreCase = true)) {
+        result = CSS_URL_REGEX.replace(result) { match ->
+            val quote = match.groupValues[1]
+            val rawUrl = match.groupValues[2].trim()
+            if (isRebasableRootCssUrl(rawUrl, normPrefix)) {
+                "url($quote$normPrefix${rawUrl.removePrefix("/")}$quote)"
+            } else {
+                match.value
+            }
+        }
+    }
+    return result
+}
+
+private fun isRebasableRootCssUrl(rawUrl: String, normPrefix: String): Boolean =
+    rawUrl.startsWith("/") && !rawUrl.startsWith("//") && !rawUrl.startsWith(normPrefix, ignoreCase = true)
+
+private fun checkQualifyingIllustration(width: Int, height: Int): Boolean {
+    if (width < MIN_ILLUSTRATION_DIMENSION || height < MIN_ILLUSTRATION_DIMENSION) return false
+    if (width.toLong() * height.toLong() < MIN_ILLUSTRATION_AREA) return false
+    val maxDim = maxOf(width, height).toFloat()
+    val minDim = minOf(width, height).toFloat()
+    return maxDim / minDim <= MAX_ILLUSTRATION_ASPECT_RATIO
+}
+
+private fun mergeBookIllustrations(
+    chapterIllustrations: List<List<BookIllustration>>,
+    coverPath: String?
+): List<BookIllustration> {
+    val normCover = coverPath?.let { ReaderPathMath.normalizePath(it).lowercase() }
+    val chapterOccurrences = mutableMapOf<String, Int>()
+    for (chList in chapterIllustrations) {
+        val uniqueInChapter = chList.map { it.path.lowercase() }.toSet()
+        for (p in uniqueInChapter) {
+            chapterOccurrences[p] = (chapterOccurrences[p] ?: 0) + 1
+        }
+    }
+
+    val added = mutableSetOf<String>()
+    val result = mutableListOf<BookIllustration>()
+    for (chList in chapterIllustrations) {
+        for (illust in chList) {
+            val key = illust.path.lowercase()
+            val isCover = normCover != null && key == normCover
+            val isRepeatedDecoration = !isCover && (chapterOccurrences[key] ?: 0) >= MAX_REPEATED_CHAPTER_OCCURRENCES
+            if (key !in added && !isRepeatedDecoration) {
+                added.add(key)
+                result.add(illust)
+            }
+        }
+    }
+    return result
+}
+
+private fun rebaseNavigationHref(el: Element, baseDir: String, normPrefix: String) {
+    val value = el.attr("href").trim()
+    if (value.isEmpty() || value.startsWith("#") || !isRelativeResourceUrl(value)) return
+    val pathWithoutSuffix = value.substringBefore('#').substringBefore('?')
+    val suffix = value.removePrefix(pathWithoutSuffix)
+    val decodedRel = ReaderPathMath.safeDecodeUrl(pathWithoutSuffix)
+    val resolved = ReaderPathMath.resolveRelative(baseDir, decodedRel)
+    el.attr("href", "$normPrefix${ReaderPathMath.encodePathSegments(resolved)}$suffix")
+}
+
+private fun rebaseAttr(el: Element, attr: String, baseDir: String, normPrefix: String) {
+    val value = el.attr(attr).trim()
+    if (value.isNotEmpty() && isRelativeResourceUrl(value)) {
+        val pathWithoutSuffix = value.substringBefore('#').substringBefore('?')
+        val suffix = value.removePrefix(pathWithoutSuffix)
+        val decodedRel = ReaderPathMath.safeDecodeUrl(pathWithoutSuffix)
+        val resolved = ReaderPathMath.resolveRelative(baseDir, decodedRel)
+        el.attr(attr, "$normPrefix${ReaderPathMath.encodePathSegments(resolved)}$suffix")
+    }
+}
+
+private fun rebaseSrcset(el: Element, baseDir: String, normPrefix: String) {
+    val srcset = el.attr("srcset").trim()
+    if (srcset.isNotEmpty()) {
+        val parts = srcset.split(",").map { part ->
+            val trimmed = part.trim()
+            val spaceIdx = trimmed.indexOfFirst { it.isWhitespace() }
+            val url = if (spaceIdx != -1) trimmed.substring(0, spaceIdx) else trimmed
+            val descriptor = if (spaceIdx != -1) trimmed.substring(spaceIdx) else ""
+            if (isRelativeResourceUrl(url)) {
+                val decodedRel = ReaderPathMath.safeDecodeUrl(url.substringBefore('#').substringBefore('?'))
+                val resolved = ReaderPathMath.resolveRelative(baseDir, decodedRel)
+                "$normPrefix${ReaderPathMath.encodePathSegments(resolved)}$descriptor"
+            } else {
+                part
+            }
+        }
+        el.attr("srcset", parts.joinToString(", "))
+    }
+}
+
+private fun rebaseCssUrls(css: String, baseDir: String, normPrefix: String): String {
+    return CSS_URL_REGEX.replace(css) { match ->
+        val quote = match.groupValues[1]
+        val rawUrl = match.groupValues[2].trim()
+        if (isRelativeResourceUrl(rawUrl)) {
+            val pathWithoutSuffix = rawUrl.substringBefore('#').substringBefore('?')
+            val suffix = rawUrl.removePrefix(pathWithoutSuffix)
+            val decodedRel = ReaderPathMath.safeDecodeUrl(pathWithoutSuffix)
+            val resolved = ReaderPathMath.resolveRelative(baseDir, decodedRel)
+            "url($quote$normPrefix${ReaderPathMath.encodePathSegments(resolved)}$suffix$quote)"
+        } else {
+            match.value
+        }
+    }
+}
+
+private fun isRelativeResourceUrl(url: String): Boolean {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty()) return false
+    return !(
+        trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("data:", ignoreCase = true) ||
+            trimmed.startsWith("blob:", ignoreCase = true) ||
+            trimmed.startsWith("javascript:", ignoreCase = true) ||
+            trimmed.startsWith("/") ||
+            trimmed.startsWith("#")
+        )
+}
+
+private fun normalizeRawChapterHtml(html: String): String {
+    var result = html.removePrefix("\uFEFF")
+    val firstNonWs = result.indexOfFirst { !it.isWhitespace() }
+    if (firstNonWs != -1 && result.startsWith("<?xml", firstNonWs, ignoreCase = true)) {
+        val xmlEnd = result.indexOf("?>", firstNonWs)
+        if (xmlEnd != -1) {
+            result = result.substring(xmlEnd + 2)
+        }
+    }
+    if (result.contains("/>")) {
+        result = SELF_CLOSING_NON_VOID_HTML_TAG_REGEX.replace(result) { match ->
+            "<${match.groupValues[1]}${match.groupValues[2]}></${match.groupValues[1]}>"
+        }
+    }
+    if (result.contains("<svg", ignoreCase = true)) {
+        result = result.replace(SVG_IMAGE_WRAPPER_REGEX) { match ->
+            """<img src=${match.groupValues[1]} class="viewport-img" decoding="async" loading="eager" alt="" />"""
+        }
+    }
+    return result
+}
+
+private fun sanitizeChapterDocument(doc: Document) {
+    doc.select(DISALLOWED_ELEMENTS_SELECTOR).remove()
+    for (el in doc.allElements.toList()) {
+        if (el !== doc) {
+            sanitizeChapterElement(el)
+        }
+    }
+}
+
+private fun sanitizeChapterElement(el: Element) {
+    val tag = el.normalName()
+    if (tag == "link" && el.attr("rel").trim().lowercase() != "stylesheet") {
+        el.remove()
+        return
+    }
+    sanitizeChapterElementAttributes(el, tag)
+    if (tag == "style") {
+        val cleanedCss = cleanCssPayload(el.data())
+        el.empty().appendChild(DataNode(cleanedCss))
+    }
+}
+
+private fun sanitizeChapterElementAttributes(el: Element, tag: String) {
+    val attrsToRemove = mutableListOf<String>()
+    val isAnchor = tag == "a" || tag == "area"
+    for (attr in el.attributes().asList()) {
+        val key = attr.key
+        val lowerKey = key.lowercase()
+        if (shouldRemoveChapterAttribute(lowerKey, attr.value, isAnchor)) {
+            attrsToRemove.add(key)
+        } else if (lowerKey == "srcset") {
+            val cleaned = sanitizeSrcsetValue(attr.value)
+            if (cleaned.isEmpty()) attrsToRemove.add(key) else el.attr(key, cleaned)
+        } else if (lowerKey == "style") {
+            val cleaned = cleanCssPayload(attr.value)
+            if (cleaned.isBlank()) attrsToRemove.add(key) else el.attr(key, cleaned)
+        }
+    }
+    for (key in attrsToRemove) {
+        el.removeAttr(key)
+    }
+}
+
+private fun shouldRemoveChapterAttribute(lowerKey: String, value: String, isAnchor: Boolean): Boolean {
+    if (lowerKey.startsWith("on") || lowerKey == "srcdoc" || lowerKey == "formaction") {
+        return true
+    }
+    return when (lowerKey) {
+        "src", "poster", "data", "background" -> !checkSafeResourceUrl(value)
+        "href", "xlink:href" -> !(if (isAnchor) checkSafeNavigationHref(value) else checkSafeResourceUrl(value))
+        else -> false
+    }
+}
+
+private fun isSafeLocalStylesheetUrl(url: String): Boolean {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty()) return false
+    if (trimmed.startsWith("//") || trimmed.contains("..")) return false
+    return trimmed.startsWith("/") && !hasDisallowedScheme(trimmed)
+}
+
+private fun sanitizeSrcsetValue(srcset: String): String {
+    return srcset.split(",")
+        .mapNotNull { part ->
+            val trimmed = part.trim()
+            if (trimmed.isEmpty()) return@mapNotNull null
+            val spaceIdx = trimmed.indexOfFirst { it.isWhitespace() }
+            val url = if (spaceIdx != -1) trimmed.substring(0, spaceIdx) else trimmed
+            if (checkSafeResourceUrl(url)) trimmed else null
+        }
+        .joinToString(", ")
 }

@@ -71,6 +71,7 @@ data class ReaderCanvasState(
     val onPrevBook: (() -> Unit)? = null,
     val onNextBook: (() -> Unit)? = null,
     val onSelectChapter: ((Int) -> Unit)? = null,
+    val onSelectChapterWithAnchor: ((Int, String?) -> Unit)? = null,
     val onProgressUpdate: (
         chapterIndex: Int,
         charOffset: Int,

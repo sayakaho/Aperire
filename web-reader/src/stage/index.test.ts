@@ -1213,4 +1213,43 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
 
         expect(harness.sections[0]).toBe(firstSection);
     });
+
+    it('should apply mr-fixed-layout scale variables for fixed-layout chapter bundles', async () => {
+        manager.cache.set(0, {
+            chapterIndex: 0,
+            externalCssUrls: [],
+            inlineCss: '',
+            bodyClasses: [],
+            sectionHtml: '<section class="mr-chapter" id="chapter-0" data-chapter-index="0"><div id="page">Comic</div></section>',
+            isFixedLayout: true,
+            viewportWidth: 800,
+            viewportHeight: 1600
+        });
+
+        const navPromise = manager.navigate({ requestId: 31, chapterIndex: 0 });
+        await harness.flushAllRafs();
+        await navPromise;
+
+        const sec = harness.sections[0];
+        expect(sec.classList.contains('mr-fixed-layout')).toBe(true);
+        expect(sec.getAttribute('data-fixed-width')).toBe('800');
+        expect(sec.getAttribute('data-fixed-height')).toBe('1600');
+    });
+
+    it('should scroll to targetAnchor on navigate and via scrollToAnchor()', async () => {
+        manager.cache.set(0, {
+            chapterIndex: 0,
+            externalCssUrls: [],
+            inlineCss: '',
+            bodyClasses: [],
+            sectionHtml: '<section class="mr-chapter" id="chapter-0" data-chapter-index="0"><p id="intro">Intro</p><p id="sec2">Section 2</p></section>'
+        });
+
+        const navPromise = manager.navigate({ requestId: 32, chapterIndex: 0, targetAnchor: 'sec2' });
+        await harness.flushAllRafs();
+        await navPromise;
+
+        expect(manager.isStageSettled()).toBe(true);
+        expect(manager.scrollToAnchor('missing-id')).toBe(false);
+    });
 });

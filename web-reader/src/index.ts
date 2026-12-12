@@ -157,7 +157,8 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 toEnd: cmd.toEnd,
                 initialProgress: cmd.initialProgress,
                 initialCharOffset: cmd.initialCharOffset,
-                targetImagePath: cmd.targetImagePath
+                targetImagePath: cmd.targetImagePath,
+                targetAnchor: cmd.targetAnchor
             }).catch((err: any) => {
                 console.error('[WebReader] NAVIGATE failed:', err);
                 Bridge.reportError(err?.message || String(err), err?.stack);

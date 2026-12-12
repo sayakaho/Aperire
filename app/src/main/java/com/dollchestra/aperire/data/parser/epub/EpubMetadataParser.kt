@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.data.parser.epub
 
+import com.dollchestra.aperire.domain.book.BookDrmProtectedException
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -95,7 +96,8 @@ internal data class EpubPackageInfo(
     val fileAsTitle: String? = null,
     val fileAsAuthor: String? = null,
     val imprint: String? = null,
-    val source: String? = null
+    val source: String? = null,
+    val spineTocId: String? = null
 )
 
 /**
@@ -114,17 +116,28 @@ internal object EpubMetadataParser {
      * 解析 OPF 包文件的全部元数据、Manifest 资产清单与 Spine 阅读序。
      */
     fun parsePackage(archive: EpubArchive, fallbackTitle: String): EpubPackageInfo {
+        if (archive.hasUnsupportedDrm()) {
+            throw BookDrmProtectedException(fallbackTitle)
+        }
         val opfPath = locateOpfPath(archive)
         val opfDir = if (opfPath.contains('/')) opfPath.substringBeforeLast('/') + "/" else ""
-        val opfContent = archive.readText(opfPath)
+        val opfContent = archive.readTextLenient(opfPath)
         val doc = Jsoup.parse(opfContent, "", Parser.xmlParser())
 
+        val uniqueIdRef = doc.selectFirst("*|package")?.attr("unique-identifier")?.trim()
         val metadataEl = doc.selectFirst("*|package > *|metadata, *|metadata")
         val titles = metadataEl?.select("*|title").orEmpty()
         val metas = metadataEl?.select("*|meta").orEmpty()
         val creators = metadataEl?.select("*|creator").orEmpty()
         val contributors = metadataEl?.select("*|contributor").orEmpty()
         val identifiers = metadataEl?.select("*|identifier").orEmpty()
+
+        val rawUniqueId = if (!uniqueIdRef.isNullOrEmpty()) {
+            identifiers.firstOrNull { it.attr("id").equals(uniqueIdRef, ignoreCase = true) }?.text()?.trim()
+        } else {
+            null
+        } ?: identifiers.firstOrNull()?.text()?.trim()
+        archive.setPublicationUniqueIdentifier(rawUniqueId)
 
         val refiningMetas = EpubCreatorExtractor.extractRefiningMetas(metas)
 
@@ -210,7 +223,8 @@ internal object EpubMetadataParser {
             fileAsTitle = titlesResult.fileAsTitle,
             fileAsAuthor = creatorsResult.fileAsAuthor,
             imprint = imprint,
-            source = source
+            source = source,
+            spineTocId = spineExtractResult.tocId
         )
     }
 
@@ -238,14 +252,18 @@ internal object EpubMetadataParser {
         if (containerXml != null) {
             val doc = Jsoup.parse(containerXml, "", Parser.xmlParser())
             val rootfiles = doc.select("*|rootfiles > *|rootfile[full-path], *|rootfile[full-path]")
-            val primaryRootfile = rootfiles.firstOrNull {
+            val orderedCandidates = rootfiles.sortedByDescending {
                 it.attr("media-type").equals("application/oebps-package+xml", ignoreCase = true)
-            }?.attr("full-path") ?: rootfiles.firstOrNull()?.attr("full-path")
-
-            if (!primaryRootfile.isNullOrBlank()) {
-                val cleaned = ReaderPathMath.safeDecodeUrl(primaryRootfile.trim().replace('\\', '/').removePrefix("/"))
+            }
+            for (rf in orderedCandidates) {
+                val rawFullPath = rf.attr("full-path").trim()
+                if (rawFullPath.isEmpty()) continue
+                val cleaned = ReaderPathMath.safeDecodeUrl(rawFullPath.replace('\\', '/').removePrefix("/"))
                 val normalized = ReaderPathMath.normalizePath(cleaned)
-                return archive.resolveEntryPath(normalized) ?: normalized
+                val resolved = archive.resolveEntryPath(normalized)
+                if (resolved != null) {
+                    return resolved
+                }
             }
         }
 
@@ -258,12 +276,18 @@ internal object EpubMetadataParser {
     private data class SpineExtractResult(
         val spinePaths: List<String>,
         val spineItems: List<EpubSpineItem>,
-        val pageProgressionDirection: String?
+        val pageProgressionDirection: String?,
+        val tocId: String?
     )
 
     private fun extractSpine(doc: Document, manifest: Map<String, EpubManifestItem>): SpineExtractResult {
         val spineEl = doc.selectFirst("*|package > *|spine, *|spine")
         val direction = spineEl?.attr("page-progression-direction")?.trim()?.lowercase()?.ifEmpty { null }
+        val tocId = spineEl?.attr("toc")?.trim()?.ifEmpty { null }
+
+        val manifestIgnoreCase by lazy(LazyThreadSafetyMode.NONE) {
+            manifest.entries.associateBy({ it.key.lowercase() }, { it.value })
+        }
 
         val spinePaths = mutableListOf<String>()
         val spineItems = mutableListOf<EpubSpineItem>()
@@ -273,13 +297,13 @@ internal object EpubMetadataParser {
             val linearAttr = itemref.attr("linear").trim()
             val linear = !linearAttr.equals("no", ignoreCase = true)
             val properties = itemref.attr("properties").trim().ifEmpty { null }
-            val item = manifest[idref]
+            val item = manifest[idref] ?: manifestIgnoreCase[idref.lowercase()]
             if (item != null) {
                 spinePaths.add(item.fullPath)
                 spineItems.add(EpubSpineItem(item.fullPath, idref, linear, properties))
             }
         }
-        return SpineExtractResult(spinePaths, spineItems, direction)
+        return SpineExtractResult(spinePaths, spineItems, direction, tocId)
     }
 
     // endregion

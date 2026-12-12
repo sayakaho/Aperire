@@ -127,4 +127,7 @@ export interface ChapterBundlePayload {
     inlineCss: string;
     bodyClasses: string[];
     sectionHtml: string;
+    isFixedLayout?: boolean;
+    viewportWidth?: number;
+    viewportHeight?: number;
 }

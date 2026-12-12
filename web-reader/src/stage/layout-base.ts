@@ -126,14 +126,16 @@ export abstract class BaseLayoutEngine implements LayoutEngine {
         initialProgress?: number,
         initialBlockIndex?: number,
         targetImagePath?: string,
-        searchAnchor?: SearchMatchAnchor | null
+        searchAnchor?: SearchMatchAnchor | null,
+        targetAnchor?: string
     ): void;
     abstract restoreProgress(
         progress: number,
         blockIndex?: number,
         chapterIndex?: number,
         targetImagePath?: string,
-        searchAnchor?: SearchMatchAnchor | null
+        searchAnchor?: SearchMatchAnchor | null,
+        targetAnchor?: string
     ): void;
     abstract checkScrollState(currentChapterIndex: number): void;
     abstract reportProgress(

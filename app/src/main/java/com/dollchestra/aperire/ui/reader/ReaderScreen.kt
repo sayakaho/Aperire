@@ -560,6 +560,12 @@ fun ReaderScreen(
                                 viewModel.switchChapter(newIndex)
                             }
                         },
+                        onSelectChapterWithAnchor = { newIndex, anchor ->
+                            if (uiState.contentState is BookContentState.Ready && newIndex in uiState.chapters.indices) {
+                                chromeMode = chromeMode.reduce(ChromeEvent.ChapterChanged)
+                                viewModel.switchChapter(newIndex, targetAnchor = anchor)
+                            }
+                        },
                         onProgressUpdate = { chapterIndex, offset, chapterProgress, currentPage, totalPages, epoch, snippet ->
                             viewModel.updateProgress(
                                 chapterIndex = chapterIndex,

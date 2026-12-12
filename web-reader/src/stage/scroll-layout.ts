@@ -20,6 +20,8 @@ import {
     resolveChapterIndexFromSection,
     findFirstVisibleBlock,
     findImageElementByPath,
+    findAnchorElement,
+    getElementFirstRect,
     getScrollY,
     getRtlScrollOffset,
     getViewportWidth,
@@ -503,7 +505,8 @@ export class ScrollLayout extends BaseLayoutEngine {
         initialProgress: number = 0,
         initialBlockIndex?: number,
         targetImagePath?: string,
-        searchAnchor?: SearchMatchAnchor | null
+        searchAnchor?: SearchMatchAnchor | null,
+        targetAnchor?: string
     ): void {
         this.stopSmoothScroll();
         this.clearScrollGuide();
@@ -513,10 +516,11 @@ export class ScrollLayout extends BaseLayoutEngine {
         } else if (
             searchAnchor != null ||
             (typeof targetImagePath === 'string' && targetImagePath.length > 0) ||
+            (typeof targetAnchor === 'string' && targetAnchor.length > 0) ||
             (typeof initialBlockIndex === 'number' && initialBlockIndex > 0)
         ) {
             const chIdx = resolveChapterIndexFromSection(section) ?? -1;
-            this.restoreProgress(initialProgress, initialBlockIndex, chIdx, targetImagePath, searchAnchor);
+            this.restoreProgress(initialProgress, initialBlockIndex, chIdx, targetImagePath, searchAnchor, targetAnchor);
         } else if (initialProgress > 0) {
             const clamped = Math.min(maxScroll, Math.max(0, Math.floor(maxScroll * initialProgress)));
             this.scrollToLogicalOffsetInstant(clamped);
@@ -532,7 +536,8 @@ export class ScrollLayout extends BaseLayoutEngine {
         blockIndex?: number,
         currentChapterIndex?: number,
         targetImagePath?: string,
-        searchAnchor?: SearchMatchAnchor | null
+        searchAnchor?: SearchMatchAnchor | null,
+        targetAnchor?: string
     ): void {
         this.stopSmoothScroll();
         this.clearScrollGuide();
@@ -567,6 +572,14 @@ export class ScrollLayout extends BaseLayoutEngine {
             const targetImg = findImageElementByPath(currentSection, targetImagePath);
             if (targetImg) {
                 commitOffset(this.resolveRectLogicalOffset(targetImg.getBoundingClientRect(), currentOffset, viewportWidth), blockIndex ?? 0);
+                return;
+            }
+        }
+        if (currentSection && targetAnchor) {
+            const anchorEl = findAnchorElement(currentSection, targetAnchor);
+            const anchorRect = getElementFirstRect(anchorEl) ?? anchorEl?.getBoundingClientRect?.() ?? null;
+            if (anchorRect) {
+                commitOffset(this.resolveRectLogicalOffset(anchorRect, currentOffset, viewportWidth), undefined);
                 return;
             }
         }

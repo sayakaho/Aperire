@@ -75,6 +75,7 @@ fun ReaderWebCanvas(
     val initialCharOffset = state.uiState.initialCharOffset
     val initialChapterProgress = state.uiState.initialChapterProgress
     val targetImagePath = state.uiState.targetImagePath
+    val targetAnchor = state.uiState.targetAnchor
     val navigationPhase = state.uiState.navigationPhase
     val seekRequestId = state.uiState.seekRequestId
     val showControls = state.showControls
@@ -335,6 +336,7 @@ fun ReaderWebCanvas(
                 initialProgress = initialChapterProgress,
                 initialCharOffset = initialCharOffset,
                 targetImagePath = targetImagePath,
+                targetAnchor = targetAnchor,
                 conservativePreload = conservativePreload,
             )
         }
@@ -452,6 +454,14 @@ fun ReaderWebCanvas(
                             chaptersProvider = { latestStateRef.value.uiState.chapters },
                             assetProvider = assetProvider,
                             onSelectChapter = { latestStateRef.value.onSelectChapter?.invoke(it) },
+                            onSelectChapterWithAnchor = { index, anchor ->
+                                val handler = latestStateRef.value.onSelectChapterWithAnchor
+                                if (handler != null) {
+                                    handler.invoke(index, anchor)
+                                } else {
+                                    latestStateRef.value.onSelectChapter?.invoke(index)
+                                }
+                            },
                             onPageFinished = { view, url ->
                                 if (url != null && url.startsWith(READER_VIRTUAL_ORIGIN, ignoreCase = true)) {
                                     (view as? ReaderWebView)?.syncTouchSlopToWeb()
@@ -597,6 +607,7 @@ private fun dispatchInitialChapter(
         initialProgress = if (isExplicitSeek) state.uiState.initialChapterProgress else latestProgress,
         initialCharOffset = if (isExplicitSeek) state.uiState.initialCharOffset else latestOffset,
         targetImagePath = if (isWarmupOnCover) null else state.uiState.targetImagePath,
+        targetAnchor = if (isWarmupOnCover) null else state.uiState.targetAnchor,
         conservativePreload = !currentBook.hasLocalSource && currentBook.isOnlineStreamable,
     )
 }

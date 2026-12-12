@@ -232,19 +232,73 @@ object BookStorageHelper {
             }
         }
 
-        val opaqueBitmap = if (decoded.hasAlpha()) {
-            val flattened = createBitmap(decoded.width, decoded.height)
-            Canvas(flattened).apply {
-                drawColor(Color.WHITE)
-                drawBitmap(decoded, 0f, 0f, null)
-            }
-            flattened.setHasAlpha(false)
-            decoded.recycle()
-            flattened
-        } else {
-            decoded
-        }
+        val opaqueBitmap = flattenToOpaqueBitmap(decoded)
+        encodeOpaqueBitmapToWebp(opaqueBitmap, outputFile, quality)
+    }
 
+    /**
+     * 规范化原始封面字节为 WebP；支持光栅图（含无 EXIF/透明扩展 VP8 WebP 零拷贝透传）及 SVG 封面渲染。
+     */
+    fun writeNormalizedCover(
+        rawBytes: ByteArray,
+        outputFile: File,
+        maxDimensionPx: Int = DEFAULT_COVER_MAX_DIMENSION_PX,
+        quality: Int = DEFAULT_COVER_WEBP_QUALITY
+    ) {
+        if (rawBytes.isEmpty()) {
+            throw IOException("Empty cover image bytes")
+        }
+        when {
+            isLikelySvgBytes(rawBytes) -> writeSvgCover(rawBytes, outputFile, maxDimensionPx, quality)
+            isSimpleOpaqueLossyWebpWithinBounds(rawBytes, maxDimensionPx) -> writePassthroughWebpCover(rawBytes, outputFile)
+            else -> {
+                val source = ImageDecoder.createSource(ByteBuffer.wrap(rawBytes))
+                writeNormalizedCover(source, outputFile, maxDimensionPx, quality)
+            }
+        }
+    }
+
+    private fun writeSvgCover(
+        rawBytes: ByteArray,
+        outputFile: File,
+        maxDimensionPx: Int,
+        quality: Int
+    ) {
+        val svgBitmap = decodeSvgBitmap(
+            bytes = rawBytes,
+            reqWidth = maxDimensionPx,
+            reqHeight = maxDimensionPx,
+            allocator = ImageDecoder.ALLOCATOR_SOFTWARE,
+            mutable = false,
+            scaleMode = BitmapScaleMode.FIT,
+            sharpenOnDownscale = false
+        ) ?: throw IOException("Failed to decode SVG cover image")
+        encodeOpaqueBitmapToWebp(flattenToOpaqueBitmap(svgBitmap), outputFile, quality)
+    }
+
+    private fun writePassthroughWebpCover(rawBytes: ByteArray, outputFile: File) {
+        outputFile.parentFile?.mkdirs()
+        FileOutputStream(outputFile).use { out ->
+            out.write(rawBytes)
+        }
+        if (!outputFile.isFile || outputFile.length() <= 0L) {
+            throw IOException("Failed to write passthrough WebP cover")
+        }
+    }
+
+    private fun flattenToOpaqueBitmap(decoded: Bitmap): Bitmap {
+        if (!decoded.hasAlpha()) return decoded
+        val flattened = createBitmap(decoded.width, decoded.height)
+        Canvas(flattened).apply {
+            drawColor(Color.WHITE)
+            drawBitmap(decoded, 0f, 0f, null)
+        }
+        flattened.setHasAlpha(false)
+        decoded.recycle()
+        return flattened
+    }
+
+    private fun encodeOpaqueBitmapToWebp(opaqueBitmap: Bitmap, outputFile: File, quality: Int) {
         try {
             outputFile.parentFile?.mkdirs()
             val encoded = FileOutputStream(outputFile).use { out ->
@@ -258,32 +312,6 @@ object BookStorageHelper {
                 opaqueBitmap.recycle()
             }
         }
-    }
-
-    /**
-     * 规范化原始封面字节为 WebP；若源数据已是无 EXIF/透明扩展的静态有损 WebP 且尺寸在上限内，直接透传免二次重编。
-     */
-    fun writeNormalizedCover(
-        rawBytes: ByteArray,
-        outputFile: File,
-        maxDimensionPx: Int = DEFAULT_COVER_MAX_DIMENSION_PX,
-        quality: Int = DEFAULT_COVER_WEBP_QUALITY
-    ) {
-        if (rawBytes.isEmpty()) {
-            throw IOException("Empty cover image bytes")
-        }
-        if (isSimpleOpaqueLossyWebpWithinBounds(rawBytes, maxDimensionPx)) {
-            outputFile.parentFile?.mkdirs()
-            FileOutputStream(outputFile).use { out ->
-                out.write(rawBytes)
-            }
-            if (!outputFile.isFile || outputFile.length() <= 0L) {
-                throw IOException("Failed to write passthrough WebP cover")
-            }
-            return
-        }
-        val source = ImageDecoder.createSource(ByteBuffer.wrap(rawBytes))
-        writeNormalizedCover(source, outputFile, maxDimensionPx, quality)
     }
 
     /**

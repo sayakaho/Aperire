@@ -1091,3 +1091,24 @@ body.filter-decorations :is(p, div, span, h1, h2, h3, h4, h5, h6, a) {
     border: none !important;
     box-shadow: none !important;
 }
+
+/* ==========================================================================
+   7. Fixed-Layout EPUB (pre-paginated / viewport width & height)
+   ========================================================================== */
+section.mr-chapter.mr-fixed-layout {
+    width: var(--mr-fixed-w, 100%) !important;
+    height: var(--mr-fixed-h, 100%) !important;
+    min-width: var(--mr-fixed-w, 100%) !important;
+    min-height: var(--mr-fixed-h, 100%) !important;
+    max-width: none !important;
+    max-height: none !important;
+    column-width: auto !important;
+    column-count: auto !important;
+    column-gap: 0 !important;
+    overflow: hidden !important;
+    position: relative !important;
+    margin: auto !important;
+    transform-origin: top left;
+    zoom: var(--mr-fixed-scale, 1);
+    font-size: initial !important;
+}

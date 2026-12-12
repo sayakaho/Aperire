@@ -242,6 +242,45 @@ export function findImageElementByPath(
 }
 
 /**
+ * 在章节容器内查找指定锚点元素（兼容 `id`、`a[name]`、URL 百分号编码及大小写回退）。
+ */
+export function findAnchorElement(
+    container: HTMLElement | null | undefined,
+    targetAnchor?: string | null
+): HTMLElement | null {
+    if (!container || !targetAnchor) return null;
+    const raw = targetAnchor.replace(/^#/, '').trim();
+    if (!raw) return null;
+    let decoded = raw;
+    try {
+        decoded = decodeURIComponent(raw);
+    } catch {
+        decoded = raw;
+    }
+
+    const candidates = decoded !== raw ? [decoded, raw] : [raw];
+    const allWithIdOrName = container.querySelectorAll<HTMLElement>('[id], a[name]');
+    for (const candidate of candidates) {
+        for (let i = 0; i < allWithIdOrName.length; i++) {
+            const el = allWithIdOrName[i];
+            if (el.id === candidate || el.getAttribute('name') === candidate) {
+                return el;
+            }
+        }
+    }
+    const lowerTarget = decoded.toLowerCase();
+    for (let i = 0; i < allWithIdOrName.length; i++) {
+        const el = allWithIdOrName[i];
+        const id = el.id?.toLowerCase();
+        const name = el.getAttribute('name')?.toLowerCase();
+        if (id === lowerTarget || name === lowerTarget) {
+            return el;
+        }
+    }
+    return null;
+}
+
+/**
  * 通用 O(log N) 二分查找：在容器内找到第一个满足可见性谓词的段落块。
  */
 export function findFirstVisibleBlock(

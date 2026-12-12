@@ -11,7 +11,10 @@ import java.io.FileOutputStream
 import java.nio.charset.Charset
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import com.dollchestra.aperire.domain.book.BookDrmProtectedException
 import com.dollchestra.aperire.domain.book.Chapter
+import java.security.MessageDigest
+import java.text.Normalizer
 
 class EpubArchiveTest {
 
@@ -299,5 +302,121 @@ class EpubArchiveTest {
 
         assertEquals(1, tocNodes[2].targetChapterIndex)
         assertNull(tocNodes[2].targetAnchor)
+    }
+
+    @Test
+    fun testNfcNfdPathLookupAndLenientDecodeFallback() {
+        val tempZip = File.createTempFile("test_nfc_lenient_", ".epub").apply { deleteOnExit() }
+        val nfdName = Normalizer.normalize("Text/が.xhtml", Normalizer.Form.NFD)
+        val nfcName = Normalizer.normalize("Text/が.xhtml", Normalizer.Form.NFC)
+        val brokenUtf8 = "<html><body><p>Hello ".toByteArray(Charsets.UTF_8) +
+            byteArrayOf(0x81.toByte(), 0x30.toByte(), 0x81.toByte()) +
+            " World</p></body></html>".toByteArray(Charsets.UTF_8)
+
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry(nfdName))
+            zip.write(brokenUtf8)
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(tempZip).use { archive ->
+            assertTrue("NFD 路径应能通过 NFC 键命中", archive.hasEntry(nfcName))
+            val lenient = archive.readTextLenient(nfcName)
+            assertTrue(lenient.contains("Hello "))
+            assertTrue(lenient.contains("World"))
+        }
+    }
+
+    @Test
+    fun testEncryptionXmlDrmDetectionAndIdpfFontDeobfuscation() {
+        val uniqueId = "urn:uuid:12345678-1234-1234-1234-1234567890ab"
+        val plainFont = ByteArray(1100) { idx -> (idx % 251).toByte() }
+        val key = MessageDigest.getInstance("SHA-1").digest(uniqueId.toByteArray(Charsets.UTF_8))
+        val obfuscatedFont = plainFont.copyOf()
+        for (i in 0 until 1040) {
+            obfuscatedFont[i] = (obfuscatedFont[i].toInt() xor key[i % key.size].toInt()).toByte()
+        }
+
+        val fontZip = File.createTempFile("test_idpf_font_", ".epub").apply { deleteOnExit() }
+        ZipOutputStream(FileOutputStream(fontZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("META-INF/container.xml"))
+            zip.write(
+                """
+                <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+                    <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+                </container>
+                """.trimIndent().toByteArray()
+            )
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("OEBPS/content.opf"))
+            zip.write(
+                """
+                <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+                    <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                        <dc:title>Font Book</dc:title>
+                        <dc:identifier id="uid">$uniqueId</dc:identifier>
+                    </metadata>
+                    <manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest>
+                    <spine><itemref idref="c1"/></spine>
+                </package>
+                """.trimIndent().toByteArray()
+            )
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("OEBPS/ch1.xhtml"))
+            zip.write("<html><body><p>Hi</p></body></html>".toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("OEBPS/Fonts/book.otf"))
+            zip.write(obfuscatedFont)
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("META-INF/encryption.xml"))
+            zip.write(
+                """
+                <encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
+                    <enc:EncryptedData>
+                        <enc:EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/>
+                        <enc:CipherData><enc:CipherReference URI="OEBPS/Fonts/book.otf"/></enc:CipherData>
+                    </enc:EncryptedData>
+                </encryption>
+                """.trimIndent().toByteArray()
+            )
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(fontZip).use { archive ->
+            assertFalse("字体混淆不应被误判为 DRM", archive.hasUnsupportedDrm())
+            val decoded = archive.readBytes("OEBPS/Fonts/book.otf")
+            assertTrue("IDPF 混淆字体应透明还原为原始字节", plainFont.contentEquals(decoded))
+        }
+
+        val drmZip = File.createTempFile("test_drm_epub_", ".epub").apply { deleteOnExit() }
+        ZipOutputStream(FileOutputStream(drmZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("content.opf"))
+            zip.write("<package xmlns='http://www.idpf.org/2007/opf'><metadata/><manifest/><spine/></package>".toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("ch1.xhtml"))
+            zip.write(byteArrayOf(1, 2, 3, 4))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("META-INF/encryption.xml"))
+            zip.write(
+                """
+                <encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
+                    <enc:EncryptedData>
+                        <enc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/>
+                        <enc:CipherData><enc:CipherReference URI="ch1.xhtml"/></enc:CipherData>
+                    </enc:EncryptedData>
+                </encryption>
+                """.trimIndent().toByteArray()
+            )
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(drmZip).use { archive ->
+            assertTrue("AES 加密章节应被识别为 DRM", archive.hasUnsupportedDrm())
+            try {
+                EpubMetadataParser.parsePackage(archive, "DRM Book")
+                fail("DRM 保护的 EPUB 应抛出 BookDrmProtectedException")
+            } catch (_: BookDrmProtectedException) {
+            }
+        }
     }
 }

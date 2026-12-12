@@ -670,4 +670,47 @@ class BookAssetProviderTest {
         val result = runCatching { archive.readBytes("Images/uncached.bin") }
         assertTrue("Expected closed EpubArchive to fail reading uncached entry", result.isFailure)
     }
+
+    @Test
+    fun provideAsset_encodesSpecialChapterPathAndRebasesExternalRootCss() {
+        val tempZip = File.createTempFile("book_asset_special_", ".epub").apply {
+            deleteOnExit()
+            tempFiles.add(this)
+        }
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("Text/C# 100%_ch.xhtml"))
+            zip.write("<html><body><p>Special Path Content</p></body></html>".toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry("Styles/gbk.css"))
+            val gbkCss = """@font-face { font-family: "宋体"; src: url(/Fonts/song.ttf); } .a { background: url("../Images/a.png"); }"""
+            zip.write(gbkCss.toByteArray(java.nio.charset.Charset.forName("GB18030")))
+            zip.closeEntry()
+        }
+
+        val book = createBook(id = 91L, uuid = "special-uuid", file = tempZip, format = BookFormat.EPUB, totalChapters = 1)
+        val chapter = Chapter(bookId = 91L, index = 0, title = "C#", resourcePath = "Text/C# 100%_ch.xhtml")
+        val provider = createProvider(
+            book = book,
+            chapters = listOf(chapter),
+            archiveFactory = { EpubArchive.open(tempZip) }
+        )
+        try {
+            val chapterUrl = BookAssetProvider.buildChapterUrl(book.bookUuid, chapter)
+            assertTrue("buildChapterUrl 应转义 #、空格与 %", chapterUrl.contains("C%23%20100%25_ch.xhtml"))
+            val chResp = provider.provideAsset(chapterUrl)
+            assertEquals(200, chResp?.statusCode)
+            val chJson = chResp?.data?.bufferedReader()?.use { it.readText() }.orEmpty()
+            assertTrue(chJson.contains("Special Path Content"))
+
+            val cssResp = provider.provideAsset("${provider.virtualDomain}Styles/gbk.css")
+            assertEquals(200, cssResp?.statusCode)
+            val cssText = cssResp?.data?.bufferedReader()?.use { it.readText() }.orEmpty()
+            assertTrue("非 UTF-8 外部 CSS 应正确解码中文字体名", cssText.contains("宋体"))
+            assertTrue("外部 CSS 根相对路径应补齐沙盒前缀", cssText.contains("url(/books/special-uuid/Fonts/song.ttf)"))
+            assertTrue("外部 CSS 相对路径应保持不变", cssText.contains("""url("../Images/a.png")"""))
+        } finally {
+            provider.close()
+        }
+    }
 }

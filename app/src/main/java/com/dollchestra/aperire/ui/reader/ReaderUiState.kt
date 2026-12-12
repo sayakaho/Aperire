@@ -77,6 +77,7 @@ data class ReaderUiState(
     val initialCharOffset: Int = 0,
     val initialChapterProgress: Float = 0f,
     val targetImagePath: String? = null,
+    val targetAnchor: String? = null,
     val navigationPhase: ReaderNavigationPhase = ReaderNavigationPhase.Idle(0),
     val currentPage: Int = 1,
     val totalPages: Int = 0,
@@ -132,6 +133,7 @@ data class ReaderUiState(
         if (initialCharOffset != other.initialCharOffset) return false
         if (initialChapterProgress != other.initialChapterProgress) return false
         if (targetImagePath != other.targetImagePath) return false
+        if (targetAnchor != other.targetAnchor) return false
         if (navigationPhase != other.navigationPhase) return false
         if (currentPage != other.currentPage) return false
         if (totalPages != other.totalPages) return false
@@ -163,6 +165,7 @@ data class ReaderUiState(
         result = 31 * result + initialCharOffset
         result = 31 * result + initialChapterProgress.hashCode()
         result = 31 * result + (targetImagePath?.hashCode() ?: 0)
+        result = 31 * result + (targetAnchor?.hashCode() ?: 0)
         result = 31 * result + navigationPhase.hashCode()
         result = 31 * result + currentPage
         result = 31 * result + totalPages

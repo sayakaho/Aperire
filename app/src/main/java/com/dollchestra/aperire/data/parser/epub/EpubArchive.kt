@@ -9,6 +9,8 @@ import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.reader.ReaderPathMath.normalizePath
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipFile as CommonsZipFile
+import org.jsoup.Jsoup
+import org.jsoup.parser.Parser
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -17,6 +19,8 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
+import java.security.MessageDigest
+import java.text.Normalizer
 
 /**
  * EPUB 条目文本解码失败领域异常。
@@ -73,35 +77,61 @@ class EpubArchive private constructor(
 
     private class ArchiveEntry(val path: String, val entry: ZipArchiveEntry)
 
+    private enum class FontObfuscationAlgorithm {
+        IDPF,
+        ADOBE
+    }
+
+    private class EncryptionManifest(
+        val obfuscatedFonts: Map<String, FontObfuscationAlgorithm>,
+        val drmEntries: Set<String>
+    )
+
     private val entryIndex: Map<String, ArchiveEntry>
+    private val orderedEntryPaths: List<String>
+
+    @Volatile
+    private var cachedEncryptionManifest: EncryptionManifest? = null
+    private val encryptionLock = Any()
+
+    @Volatile
+    private var cachedUniqueIdentifierRaw: String? = null
+    @Volatile
+    private var uniqueIdentifierResolved = false
 
     private fun checkNotClosed() {
         check(!isClosed) { "EpubArchive is closed" }
     }
 
     init {
-        val map = mutableMapOf<String, ArchiveEntry>()
+        val map = LinkedHashMap<String, ArchiveEntry>()
+        val uniquePaths = ArrayList<String>()
         val enumeration = zipFile.entries
         while (enumeration.hasMoreElements()) {
             val ze = enumeration.nextElement()
             if (!ze.isDirectory) {
                 val normalized = normalizePath(ze.name)
-                val fileName = normalized.substringAfterLast('/')
-                if (normalized.contains("__MACOSX", ignoreCase = true) ||
-                    fileName.startsWith("._") ||
-                    fileName.startsWith(".DS_Store", ignoreCase = true) ||
-                    fileName.equals("Thumbs.db", ignoreCase = true) ||
-                    fileName.equals("desktop.ini", ignoreCase = true)
-                ) {
+                if (isSystemNoiseEntry(normalized)) {
                     continue
                 }
-                if (map.size >= MAX_ARCHIVE_ENTRIES) {
+                if (uniquePaths.size >= MAX_ARCHIVE_ENTRIES) {
                     throw java.io.IOException("EPUB archive exceeds maximum entry count ($MAX_ARCHIVE_ENTRIES)")
                 }
-                map[normalized.lowercase()] = ArchiveEntry(normalized, ze)
+                val primaryEntry = ArchiveEntry(normalized, ze)
+                val primaryKey = toIndexKey(normalized)
+                if (map.putIfAbsent(primaryKey, primaryEntry) == null) {
+                    uniquePaths.add(normalized)
+                }
+
+                // 兼容 Windows / 日文工具未置 UTF-8 标志位（EFS）打包的 GBK / Shift-JIS 路径名
+                val rawName = ze.rawName
+                if (rawName != null && !ze.generalPurposeBit.usesUTF8ForNames() && hasNonAsciiByte(rawName)) {
+                    registerLegacyZipNameAliases(map, ze, rawName)
+                }
             }
         }
         entryIndex = map
+        orderedEntryPaths = uniquePaths
     }
 
     companion object {
@@ -116,18 +146,69 @@ class EpubArchive private constructor(
         private val HTML_META_CHARSET_REGEX = Regex("""<meta[^>]+charset=["']?([^"'>\s/]+)""", RegexOption.IGNORE_CASE)
         private val HTML_META_CONTENT_TYPE_REGEX = Regex("""<meta[^>]+content=["'][^"']*charset=([^"';\s]+)""", RegexOption.IGNORE_CASE)
 
+        private const val ENCRYPTION_XML_PATH = "META-INF/encryption.xml"
+        private const val IDPF_OBFUSCATION_URI = "http://www.idpf.org/2008/embedding"
+        private const val ADOBE_OBFUSCATION_URI = "http://ns.adobe.com/pdf/enc#RC"
+        private const val IDPF_OBFUSCATION_BYTES = 1040
+        private const val ADOBE_OBFUSCATION_BYTES = 1024
+        private val HEX_STRIP_REGEX = Regex("""[^0-9a-fA-F]""")
+        private val WHITESPACE_STRIP_REGEX = Regex("""\s+""")
+
         private val CHARSET_GB18030: Charset by lazy {
             runCatching { Charset.forName("GB18030") }.getOrElse { Charset.forName("GBK") }
         }
         private val CHARSET_SHIFT_JIS: Charset by lazy {
             runCatching { Charset.forName("Shift-JIS") }.getOrElse { Charset.forName("Windows-31J") }
         }
+        private val CHARSET_BIG5: Charset? by lazy {
+            runCatching { Charset.forName("Big5") }.getOrNull()
+        }
+        private val CHARSET_EUC_JP: Charset? by lazy {
+            runCatching { Charset.forName("EUC-JP") }.getOrNull()
+        }
+        private val CHARSET_EUC_KR: Charset? by lazy {
+            runCatching { Charset.forName("EUC-KR") }.getOrNull()
+        }
+        private val LEGACY_ZIP_NAME_CHARSETS: List<Charset> by lazy {
+            listOf(CHARSET_GB18030, CHARSET_SHIFT_JIS)
+        }
+
+        private fun isSystemNoiseEntry(normalized: String): Boolean {
+            val fileName = normalized.substringAfterLast('/')
+            return normalized.contains("__MACOSX", ignoreCase = true) ||
+                fileName.startsWith("._") ||
+                fileName.startsWith(".DS_Store", ignoreCase = true) ||
+                fileName.equals("Thumbs.db", ignoreCase = true) ||
+                fileName.equals("desktop.ini", ignoreCase = true)
+        }
+
+        private fun hasNonAsciiByte(bytes: ByteArray): Boolean {
+            for (b in bytes) {
+                if ((b.toInt() and 0x80) != 0) return true
+            }
+            return false
+        }
+
+        private fun toIndexKey(normalizedPath: String): String {
+            var hasNonAscii = false
+            for (i in normalizedPath.indices) {
+                if (normalizedPath[i].code >= 0x80) {
+                    hasNonAscii = true
+                    break
+                }
+            }
+            val nfc = if (hasNonAscii) Normalizer.normalize(normalizedPath, Normalizer.Form.NFC) else normalizedPath
+            return nfc.lowercase()
+        }
 
         /**
          * 基于沙盒物理文件打开 EPUB 归档。
          */
         fun open(file: File): EpubArchive {
-            val zipFile = CommonsZipFile.builder().setFile(file).get()
+            val zipFile = CommonsZipFile.builder()
+                .setFile(file)
+                .setIgnoreLocalFileHeader(true)
+                .get()
             return try {
                 EpubArchive(zipFile = zipFile)
             } catch (t: Throwable) {
@@ -144,7 +225,10 @@ class EpubArchive private constructor(
             var zipFile: CommonsZipFile? = null
             return try {
                 val channel = FileInputStream(pfd.fileDescriptor).channel
-                zipFile = CommonsZipFile.builder().setSeekableByteChannel(channel).get()
+                zipFile = CommonsZipFile.builder()
+                    .setSeekableByteChannel(channel)
+                    .setIgnoreLocalFileHeader(true)
+                    .get()
                 EpubArchive(zipFile = zipFile, pfdToClose = pfd)
             } catch (t: Throwable) {
                 runCatching { zipFile?.close() }
@@ -167,7 +251,33 @@ class EpubArchive private constructor(
         }
     }
 
-    private fun entryKey(path: String): String = normalizePath(path).lowercase()
+    private fun entryKey(path: String): String = toIndexKey(normalizePath(path))
+
+    /**
+     * 检查归档是否包含非字体混淆类 DRM 加密条目（如 Adobe ADEPT / FairPlay）。
+     */
+    fun hasUnsupportedDrm(): Boolean {
+        checkNotClosed()
+        return resolveEncryptionManifest().drmEntries.isNotEmpty()
+    }
+
+    /**
+     * 注入 OPF 原始 `unique-identifier`（用于 IDPF/Adobe 嵌入字体解混淆）。
+     */
+    internal fun setPublicationUniqueIdentifier(rawIdentifier: String?) {
+        if (!rawIdentifier.isNullOrBlank()) {
+            cachedUniqueIdentifierRaw = rawIdentifier.trim()
+            uniqueIdentifierResolved = true
+        }
+    }
+
+    /**
+     * 返回归档内所有规范化后的非系统隐藏条目路径列表（按 ZIP 目录顺序）。
+     */
+    fun listEntries(): List<String> {
+        checkNotClosed()
+        return orderedEntryPaths
+    }
 
     /**
      * 检查归档内是否存在指定路径的文件条目（大小写不敏感匹配）。
@@ -195,6 +305,12 @@ class EpubArchive private constructor(
         val cached = synchronized(cacheLock) { smallResourceCache.get(key) }
         if (cached != null) {
             return java.io.ByteArrayInputStream(cached).use(block)
+        }
+        val obfuscation = resolveObfuscationAlgorithm(key)
+        if (obfuscation != null) {
+            if (!entryIndex.containsKey(key)) return null
+            val bytes = readBytes(path)
+            return java.io.ByteArrayInputStream(bytes).use(block)
         }
         return synchronized(zipLock) {
             checkNotClosed()
@@ -253,7 +369,12 @@ class EpubArchive private constructor(
             error("Entry '$path' is too large to read into memory (${uncompressedSize} bytes, limit ${MAX_READABLE_ENTRY_SIZE})")
         }
 
-        return synchronized(zipLock) {
+        val obfuscation = resolveObfuscationAlgorithm(key)
+        if (obfuscation != null) {
+            resolveUniqueIdentifierRaw()
+        }
+
+        val rawDecompressed = synchronized(zipLock) {
             checkNotClosed()
             val doubleCheck = synchronized(cacheLock) { smallResourceCache.get(key) }
             if (doubleCheck != null) return doubleCheck
@@ -263,7 +384,7 @@ class EpubArchive private constructor(
             } else {
                 DECOMPRESS_BUFFER_SIZE
             }
-            val decompressed = zipFile.getInputStream(entry.entry).use { inputStream ->
+            zipFile.getInputStream(entry.entry).use { inputStream ->
                 val out = java.io.ByteArrayOutputStream(initialCapacity)
                 val buffer = ByteArray(DECOMPRESS_BUFFER_SIZE)
                 var totalRead = 0L
@@ -277,11 +398,16 @@ class EpubArchive private constructor(
                 }
                 out.toByteArray()
             }
-            if (decompressed.size <= MAX_ENTRY_CACHE_SIZE) {
-                synchronized(cacheLock) { smallResourceCache.put(key, decompressed) }
-            }
-            decompressed
         }
+        val decompressed = if (obfuscation != null) {
+            deobfuscateFontBytes(rawDecompressed, obfuscation)
+        } else {
+            rawDecompressed
+        }
+        if (decompressed.size <= MAX_ENTRY_CACHE_SIZE) {
+            synchronized(cacheLock) { smallResourceCache.put(key, decompressed) }
+        }
+        return decompressed
     }
 
     override fun readBytesOrNull(path: String): ByteArray? {
@@ -337,8 +463,53 @@ class EpubArchive private constructor(
 
         try {
             return decodeStrict(raw, CHARSET_SHIFT_JIS)
-        } catch (e: CharacterCodingException) {
-            throw EpubEncodingException(path, "Failed to decode entry '$path' using strict waterfall (UTF-8, BOM, declared, GB18030, Shift-JIS)", e)
+        } catch (_: CharacterCodingException) {
+        }
+
+        CHARSET_BIG5?.let { big5 ->
+            try {
+                return decodeStrict(raw, big5)
+            } catch (_: CharacterCodingException) {
+            }
+        }
+
+        CHARSET_EUC_JP?.let { eucJp ->
+            try {
+                return decodeStrict(raw, eucJp)
+            } catch (_: CharacterCodingException) {
+            }
+        }
+
+        CHARSET_EUC_KR?.let { eucKr ->
+            try {
+                return decodeStrict(raw, eucKr)
+            } catch (_: CharacterCodingException) {
+            }
+        }
+
+        throw EpubEncodingException(
+            path,
+            "Failed to decode entry '$path' using strict waterfall (UTF-8, BOM, declared, GB18030, Shift-JIS, Big5, EUC-JP, EUC-KR)"
+        )
+    }
+
+    /**
+     * 宽容文本读取：优先走严格确定性编码瀑布，遇到野生文件个别坏字节时自动降级 REPLACE 模式自愈，不阻断正文打开。
+     */
+    override fun readTextLenient(path: String, charset: Charset): String {
+        return try {
+            readText(path, charset)
+        } catch (_: EpubEncodingException) {
+            val raw = readBytes(path)
+            if (raw.isEmpty()) return ""
+            val bom = detectBom(raw)
+            val fallbackCharset = when {
+                charset != Charsets.UTF_8 -> charset
+                bom != null -> bom.charset
+                else -> detectEncoding(raw) ?: Charsets.UTF_8
+            }
+            val offset = if (bom != null && fallbackCharset == bom.charset) bom.length else 0
+            decodeLenient(raw, fallbackCharset, offset = offset)
         }
     }
 
@@ -452,6 +623,148 @@ class EpubArchive private constructor(
         return decoder.decode(ByteBuffer.wrap(raw, offset, length)).toString()
     }
 
+    private fun decodeLenient(raw: ByteArray, charset: Charset, offset: Int = 0, length: Int = raw.size - offset): String {
+        val decoder = charset.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPLACE)
+            .onUnmappableCharacter(CodingErrorAction.REPLACE)
+        val decoded = decoder.decode(ByteBuffer.wrap(raw, offset, length)).toString()
+        return if (decoded.startsWith('\uFEFF')) decoded.substring(1) else decoded
+    }
+
+    private fun resolveObfuscationAlgorithm(entryKey: String): FontObfuscationAlgorithm? {
+        if (entryKey == ENCRYPTION_XML_PATH.lowercase()) return null
+        if (!entryIndex.containsKey(ENCRYPTION_XML_PATH.lowercase())) return null
+        return resolveEncryptionManifest().obfuscatedFonts[entryKey]
+    }
+
+    private fun resolveEncryptionManifest(): EncryptionManifest {
+        cachedEncryptionManifest?.let { return it }
+        return synchronized(encryptionLock) {
+            cachedEncryptionManifest?.let { return@synchronized it }
+            val parsed = parseEncryptionManifestLocked()
+            cachedEncryptionManifest = parsed
+            parsed
+        }
+    }
+
+    private fun registerLegacyZipNameAliases(
+        map: MutableMap<String, ArchiveEntry>,
+        ze: ZipArchiveEntry,
+        rawName: ByteArray
+    ) {
+        for (legacyCharset in LEGACY_ZIP_NAME_CHARSETS) {
+            val decodedName = runCatching { decodeStrict(rawName, legacyCharset) }.getOrNull()
+            val altNorm = decodedName?.let(::normalizePath).orEmpty()
+            if (altNorm.isNotEmpty() && !isSystemNoiseEntry(altNorm)) {
+                val altKey = toIndexKey(altNorm)
+                map.putIfAbsent(altKey, ArchiveEntry(altNorm, ze))
+            }
+        }
+    }
+
+    private fun parseEncryptionManifestLocked(): EncryptionManifest {
+        val encKey = entryKey(ENCRYPTION_XML_PATH)
+        if (!entryIndex.containsKey(encKey)) {
+            return EncryptionManifest(emptyMap(), emptySet())
+        }
+        val xml = runCatching { readRawTextUnobfuscated(encKey) }.getOrNull()
+            ?: return EncryptionManifest(emptyMap(), emptySet())
+        val doc = Jsoup.parse(xml, "", Parser.xmlParser())
+        val obfuscatedFonts = HashMap<String, FontObfuscationAlgorithm>()
+        val drmEntries = HashSet<String>()
+
+        for (encData in doc.select("*|EncryptedData")) {
+            val algorithm = encData.selectFirst("*|EncryptionMethod")?.attr("Algorithm")?.trim().orEmpty()
+            val cipherUri = encData.selectFirst("*|CipherReference")?.attr("URI")?.trim().orEmpty()
+            val targetKey = resolveEncryptedEntryKey(cipherUri)
+            if (targetKey != null) {
+                when {
+                    algorithm.equals(IDPF_OBFUSCATION_URI, ignoreCase = true) -> {
+                        obfuscatedFonts[targetKey] = FontObfuscationAlgorithm.IDPF
+                    }
+                    algorithm.equals(ADOBE_OBFUSCATION_URI, ignoreCase = true) -> {
+                        obfuscatedFonts[targetKey] = FontObfuscationAlgorithm.ADOBE
+                    }
+                    else -> {
+                        drmEntries.add(targetKey)
+                    }
+                }
+            }
+        }
+        return EncryptionManifest(obfuscatedFonts, drmEntries)
+    }
+
+    private fun resolveEncryptedEntryKey(cipherUri: String): String? {
+        if (cipherUri.isEmpty()) return null
+        val decodedPath = com.dollchestra.aperire.domain.reader.ReaderPathMath.safeDecodeUrl(
+            cipherUri.replace('\\', '/').removePrefix("/")
+        )
+        val targetKey = entryKey(decodedPath)
+        return targetKey.takeIf { entryIndex.containsKey(it) }
+    }
+
+    private fun readRawTextUnobfuscated(key: String): String {
+        val entry = entryIndex[key] ?: return ""
+        val raw = synchronized(zipLock) {
+            checkNotClosed()
+            zipFile.getInputStream(entry.entry).use { it.readBytes() }
+        }
+        return decodeLenient(raw, Charsets.UTF_8)
+    }
+
+    private fun resolveUniqueIdentifierRaw(): String? {
+        if (uniqueIdentifierResolved) return cachedUniqueIdentifierRaw
+        val opfPath = EpubMetadataParser.locateOpfPathOrNull(this)
+        val rawId = if (opfPath != null) {
+            runCatching {
+                val opfXml = readRawTextUnobfuscated(entryKey(opfPath))
+                val doc = Jsoup.parse(opfXml, "", Parser.xmlParser())
+                val uniqueRef = doc.selectFirst("*|package")?.attr("unique-identifier")?.trim()
+                val identifiers = doc.select("*|metadata > *|identifier, *|identifier")
+                val matched = if (!uniqueRef.isNullOrEmpty()) {
+                    identifiers.firstOrNull { it.attr("id").equals(uniqueRef, ignoreCase = true) }
+                } else {
+                    null
+                } ?: identifiers.firstOrNull()
+                matched?.text()?.trim()?.ifEmpty { null }
+            }.getOrNull()
+        } else {
+            null
+        }
+        cachedUniqueIdentifierRaw = rawId
+        uniqueIdentifierResolved = true
+        return rawId
+    }
+
+    private fun deobfuscateFontBytes(raw: ByteArray, algorithm: FontObfuscationAlgorithm): ByteArray {
+        val uniqueId = resolveUniqueIdentifierRaw() ?: return raw
+        val key: ByteArray
+        val maxBytes: Int
+        when (algorithm) {
+            FontObfuscationAlgorithm.IDPF -> {
+                // IDPF EPUB 字体混淆规范要求使用 SHA-1(去空白 unique-identifier) 派生 20 字节 XOR 密钥
+                val stripped = WHITESPACE_STRIP_REGEX.replace(uniqueId, "")
+                key = MessageDigest.getInstance("SHA-1").digest(stripped.toByteArray(Charsets.UTF_8))
+                maxBytes = IDPF_OBFUSCATION_BYTES
+            }
+            FontObfuscationAlgorithm.ADOBE -> {
+                val hex = HEX_STRIP_REGEX.replace(uniqueId, "")
+                if (hex.length < 32) return raw
+                key = ByteArray(16) { idx ->
+                    hex.substring(idx * 2, idx * 2 + 2).toInt(16).toByte()
+                }
+                maxBytes = ADOBE_OBFUSCATION_BYTES
+            }
+        }
+        if (key.isEmpty()) return raw
+        val out = raw.copyOf()
+        val limit = minOf(out.size, maxBytes)
+        for (i in 0 until limit) {
+            out[i] = (out[i].toInt() xor key[i % key.size].toInt()).toByte()
+        }
+        return out
+    }
+
     private fun runCatchingStrictWithTrailingTrim(bytes: ByteArray, charset: Charset): String? {
         val maxTrim = minOf(3, bytes.size - 1)
         for (trim in 0..maxTrim) {
@@ -497,7 +810,7 @@ class EpubArchive private constructor(
      */
     fun getEntrySize(path: String): Long {
         checkNotClosed()
-        val key = normalizePath(path).lowercase()
+        val key = entryKey(path)
         val entry = entryIndex[key] ?: return 0L
         return entry.entry.size.coerceAtLeast(0L)
     }
@@ -515,7 +828,7 @@ class EpubArchive private constructor(
         if (href.isEmpty()) return Pair("", null)
         val pathWithoutPipe = href.substringBefore('|')
         val normBase = normalizePath(pathWithoutPipe)
-        if (entryIndex.containsKey(normBase.lowercase())) {
+        if (entryIndex.containsKey(toIndexKey(normBase))) {
             return Pair(normBase, null)
         }
         var candidate = pathWithoutPipe
@@ -523,7 +836,7 @@ class EpubArchive private constructor(
             val filePart = candidate.substringBeforeLast('#')
             val anchorPart = pathWithoutPipe.substring(filePart.length + 1)
             val normFile = normalizePath(filePart)
-            if (entryIndex.containsKey(normFile.lowercase())) {
+            if (entryIndex.containsKey(toIndexKey(normFile))) {
                 return Pair(normFile, anchorPart.takeIf { it.isNotEmpty() })
             }
             candidate = filePart

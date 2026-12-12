@@ -36,13 +36,22 @@ data class PendingChapterDispatch(
     val initialProgress: Float,
     val initialCharOffset: Int,
     val targetImagePath: String? = null,
+    val targetAnchor: String? = null,
     val conservativePreload: Boolean = false,
 ) {
     internal val toEnd: Boolean get() = initialCharOffset == Int.MAX_VALUE
     internal val isInitialAtFirstPage: Boolean get() = !toEnd && initialProgress <= 0.05f
 
-    internal fun toNavigateCommand(direction: NavigationDirection): ReaderInboundCommand.Navigate =
-        ReaderInboundCommand.Navigate(
+    internal fun toNavigateCommand(direction: NavigationDirection): ReaderInboundCommand.Navigate {
+        val effectiveAnchor = targetAnchor?.takeIf { it.isNotBlank() }
+            ?: chapter.anchorId?.takeIf {
+                it.isNotBlank() &&
+                    !toEnd &&
+                    initialProgress <= 0f &&
+                    initialCharOffset <= 0 &&
+                    targetImagePath.isNullOrBlank()
+            }
+        return ReaderInboundCommand.Navigate(
             requestId = seekRequestId,
             chapterIndex = chapter.index,
             url = BookAssetProvider.buildChapterUrl(bookUuid, chapter),
@@ -51,7 +60,9 @@ data class PendingChapterDispatch(
             initialProgress = initialProgress,
             initialCharOffset = initialCharOffset,
             targetImagePath = targetImagePath,
+            targetAnchor = effectiveAnchor,
         )
+    }
 }
 
 /**
@@ -453,6 +464,7 @@ class WebEngineController : ReaderEngineHandle {
         initialProgress: Float,
         initialCharOffset: Int,
         targetImagePath: String? = null,
+        targetAnchor: String? = null,
         conservativePreload: Boolean = false,
     ) {
         val minIdx = ReaderSeekMath.resolveMinChapterIndex(chapters)
@@ -470,6 +482,7 @@ class WebEngineController : ReaderEngineHandle {
             initialProgress = initialProgress,
             initialCharOffset = initialCharOffset,
             targetImagePath = targetImagePath,
+            targetAnchor = targetAnchor,
             conservativePreload = conservativePreload,
         )
         val configureCmd = buildConfigureCommandIfNeeded(bookUuid, chapters, minIdx, conservativePreload)
@@ -547,11 +560,22 @@ class WebEngineController : ReaderEngineHandle {
         initialProgress: Float,
         initialCharOffset: Int,
         targetImagePath: String? = null,
+        targetAnchor: String? = null,
         conservativePreload: Boolean = false,
     ) {
         val current = _phase.value
         if (current is WebEnginePhase.Ready && current.activeBookUuid == bookUuid && seekRequestId <= 0L) return
-        performSeek(bookUuid, chapter, chapters, seekRequestId, initialProgress, initialCharOffset, targetImagePath, conservativePreload)
+        performSeek(
+            bookUuid = bookUuid,
+            chapter = chapter,
+            chapters = chapters,
+            seekRequestId = seekRequestId,
+            initialProgress = initialProgress,
+            initialCharOffset = initialCharOffset,
+            targetImagePath = targetImagePath,
+            targetAnchor = targetAnchor,
+            conservativePreload = conservativePreload,
+        )
     }
 
     fun turnPage(forward: Boolean, instant: Boolean = false, silent: Boolean = false) =
@@ -726,6 +750,7 @@ class WebEngineController : ReaderEngineHandle {
             initialProgress = pending.initialProgress,
             initialCharOffset = pending.initialCharOffset,
             targetImagePath = pending.targetImagePath,
+            targetAnchor = pending.targetAnchor,
             conservativePreload = pending.conservativePreload,
         )
     }

@@ -20,6 +20,7 @@ interface BookArchive : AutoCloseable {
     fun readBytesOrNull(path: String): ByteArray?
     fun readText(path: String, charset: Charset = Charsets.UTF_8): String
     fun readTextOrNull(path: String, charset: Charset = Charsets.UTF_8): String?
+    fun readTextLenient(path: String, charset: Charset = Charsets.UTF_8): String = readText(path, charset)
     fun readTextPrefix(path: String, maxBytes: Int = DEFAULT_PREFIX_READ_BYTES): String
     fun <T> useEntryStream(path: String, block: (InputStream) -> T): T?
     fun extractEntryPath(rawPath: String): String

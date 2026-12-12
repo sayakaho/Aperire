@@ -41,7 +41,7 @@ internal object EpubCoverSniffer {
             item.properties.split(WHITESPACE_REGEX).any { it.equals("cover-image", ignoreCase = true) }
         }
         if (epub3Item != null) {
-            if (isRasterImage(epub3Item.mediaType, epub3Item.fullPath)) {
+            if (isRasterImage(epub3Item.mediaType, epub3Item.fullPath) || isSvgImage(epub3Item.mediaType, epub3Item.fullPath)) {
                 return archive.resolveEntryPath(epub3Item.fullPath) ?: epub3Item.fullPath
             } else if (isHtmlResource(epub3Item.mediaType, epub3Item.href)) {
                 val extracted = extractImageFromCoverHtml(archive, epub3Item.fullPath, manifest)
@@ -63,7 +63,7 @@ internal object EpubCoverSniffer {
             val item = manifest[coverMetaId]
                 ?: manifest.values.firstOrNull { it.id.equals(coverMetaId, ignoreCase = true) }
             if (item != null) {
-                if (isRasterImage(item.mediaType, item.fullPath)) {
+                if (isRasterImage(item.mediaType, item.fullPath) || isSvgImage(item.mediaType, item.fullPath)) {
                     return archive.resolveEntryPath(item.fullPath) ?: item.fullPath
                 } else if (isHtmlResource(item.mediaType, item.href)) {
                     val extracted = extractImageFromCoverHtml(archive, item.fullPath, manifest)
@@ -212,8 +212,12 @@ internal object EpubCoverSniffer {
             return archive.resolveEntryPath(firstNonDecorative.fullPath) ?: firstNonDecorative.fullPath
         }
 
-        // 4f. 清单任意首张光栅图兜底
-        return imageItems.firstOrNull()?.let { archive.resolveEntryPath(it.fullPath) ?: it.fullPath }
+        // 4f. 清单任意首张光栅图兜底，再无则回退 SVG 封面
+        imageItems.firstOrNull()?.let { return archive.resolveEntryPath(it.fullPath) ?: it.fullPath }
+        val svgCover = manifest.values.firstOrNull { item ->
+            isSvgImage(item.mediaType, item.fullPath) && !isDecorative(item.id) && !isDecorative(item.href)
+        }
+        return svgCover?.let { archive.resolveEntryPath(it.fullPath) ?: it.fullPath }
     }
 
     private fun extractImageFromCoverHtml(
@@ -305,6 +309,10 @@ internal object EpubCoverSniffer {
     private fun isRasterImageExtension(path: String): Boolean {
         val ext = path.substringAfterLast('.', "").lowercase()
         return ext in RASTER_IMAGE_EXTENSIONS
+    }
+
+    private fun isSvgImage(mediaType: String, path: String): Boolean {
+        return mediaType.contains("svg", ignoreCase = true) || path.endsWith(".svg", ignoreCase = true)
     }
 
     private fun isHtmlResource(mediaType: String, path: String): Boolean {

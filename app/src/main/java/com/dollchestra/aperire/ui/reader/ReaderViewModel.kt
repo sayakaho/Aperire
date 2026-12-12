@@ -568,6 +568,7 @@ class ReaderViewModel(
         targetCharOffset: Int = 0,
         targetChapterProgress: Float = 0f,
         targetImagePath: String? = null,
+        targetAnchor: String? = null,
         isJump: Boolean = true,
         recordHistory: Boolean = isJump
     ) {
@@ -624,6 +625,7 @@ class ReaderViewModel(
                     initialCharOffset = 0,
                     initialChapterProgress = 0f,
                     targetImagePath = null,
+                    targetAnchor = null,
                     currentProgressPercent = percent,
                     currentChapterProgress = 0f,
                     currentCharOffset = 0,
@@ -658,6 +660,7 @@ class ReaderViewModel(
                 initialCharOffset = targetCharOffset,
                 initialChapterProgress = targetChapterProgress,
                 targetImagePath = targetImagePath,
+                targetAnchor = targetAnchor,
                 currentProgressPercent = percent,
                 currentChapterProgress = targetChapterProgress,
                 currentCharOffset = if (isToEnd) 0 else targetCharOffset,
@@ -1674,6 +1677,7 @@ class ReaderViewModel(
                 initialCharOffset = 0,
                 initialChapterProgress = 0f,
                 targetImagePath = null,
+                targetAnchor = null,
                 navigationPhase = ReaderNavigationPhase.Idle(0),
                 currentPage = 1,
                 totalPages = 0,
@@ -1882,6 +1886,7 @@ class ReaderViewModel(
                 state.copy(
                     currentChapterIndex = chapterIndex,
                     targetImagePath = null,
+                    targetAnchor = null,
                     navigationPhase = ReaderNavigationPhase.Idle(confirmedChapterIndex = chapterIndex),
                     chapterLoadStatus = ReaderChapterLoadStatus.Idle,
                 )
@@ -2111,6 +2116,7 @@ class ReaderViewModel(
                 initialCharOffset = 0,
                 initialChapterProgress = 0f,
                 targetImagePath = null,
+                targetAnchor = null,
                 currentProgressPercent = fallbackPercent,
                 currentChapterProgress = 0f,
                 currentCharOffset = 0,

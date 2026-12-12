@@ -62,14 +62,16 @@ export interface LayoutEngine {
         initialProgress?: number,
         initialBlockIndex?: number,
         targetImagePath?: string,
-        searchAnchor?: SearchMatchAnchor | null
+        searchAnchor?: SearchMatchAnchor | null,
+        targetAnchor?: string
     ): void;
     restoreProgress(
         progress: number,
         blockIndex?: number,
         chapterIndex?: number,
         targetImagePath?: string,
-        searchAnchor?: SearchMatchAnchor | null
+        searchAnchor?: SearchMatchAnchor | null,
+        targetAnchor?: string
     ): void;
     checkScrollState(currentChapterIndex: number): void;
     reportProgress(

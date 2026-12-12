@@ -636,7 +636,8 @@ class BookAssetProvider(
                 }
             } catch (e: Exception) {
                 if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
-                throw e
+                Log.w(TAG, "Failed to process archive chapter '$targetPath': ${e.message}", e)
+                return createChapterErrorResponse(500, "Internal Server Error", e.message ?: "Chapter parse failed")
             }
             if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
             return buildJsonResponse(bundleJson)
@@ -647,18 +648,23 @@ class BookAssetProvider(
         if (ext == "js" || ext == "mjs") return ReaderAssetCache.createNotFoundResponse()
 
         val mimeType = getMimeType(targetPath)
-        val rawBytes = try {
-            archive.withForegroundPriority { archive.readBytes(targetPath) }
+        val bytes = try {
+            archive.withForegroundPriority {
+                if (ext == "css") {
+                    val cssText = archive.readTextLenient(targetPath)
+                    val sanitized = EpubChapterPipeline.sanitizeCss(cssText)
+                    val rebased = EpubChapterPipeline.rebaseRootAbsoluteCssUrls(sanitized, resourcePrefix)
+                    rebased.toByteArray(Charsets.UTF_8)
+                } else {
+                    archive.readBytes(targetPath)
+                }
+            }
         } catch (e: Exception) {
             if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
-            throw e
+            Log.w(TAG, "Failed to read archive asset '$targetPath': ${e.message}", e)
+            return ReaderAssetCache.createNotFoundResponse()
         }
         if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
-        val bytes = if (ext == "css") {
-            EpubChapterPipeline.sanitizeCss(String(rawBytes, Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
-        } else {
-            rawBytes
-        }
         buildRangeResponse(mimeType, bytes, requestHeaders)?.let { return it }
 
         val encoding = if (mimeType.startsWith("text/")) "UTF-8" else null
@@ -714,9 +720,21 @@ class BookAssetProvider(
 
     private fun isChapterRequestPath(targetPath: String, chapterParam: Int?, allowXhtml: Boolean): Boolean =
         chapterParam != null ||
-            (allowXhtml && targetPath.endsWith(".xhtml", ignoreCase = true)) ||
+            (allowXhtml && (targetPath.endsWith(".xhtml", ignoreCase = true) || targetPath.endsWith(".xml", ignoreCase = true))) ||
             targetPath.endsWith(".html", ignoreCase = true) ||
             targetPath.endsWith(".htm", ignoreCase = true)
+
+    private fun createChapterErrorResponse(statusCode: Int, reason: String, message: String): WebResourceResponse {
+        val payload = """{"error":"CHAPTER_PARSE_ERROR","message":${org.json.JSONObject.quote(message)}}"""
+        val bytes = payload.toByteArray(Charsets.UTF_8)
+        return WebResourceResponse("application/json", "UTF-8", ByteArrayInputStream(bytes)).apply {
+            setStatusCodeAndReasonPhrase(statusCode, reason)
+            responseHeaders = mapOf(
+                "Cache-Control" to "no-store",
+                "Content-Length" to bytes.size.toString()
+            )
+        }
+    }
 
     private fun findMatchedChapter(chapters: List<Chapter>, chapterParam: Int?, targetPath: String): Chapter? =
         chapterParam?.let { idx ->
@@ -833,10 +851,18 @@ class BookAssetProvider(
 
         fun buildChapterUrl(bookUuid: String, chapter: Chapter): String {
             val base = getVirtualDomain(bookUuid)
-            val entryPath = chapter.primaryResourcePath
-                .substringBefore('#')
+            val rawEntryPath = chapter.primaryResourcePath
+                .let { raw ->
+                    val anchor = chapter.anchorId
+                    when {
+                        anchor.isNullOrEmpty() -> raw
+                        raw.endsWith("#$anchor") -> raw.removeSuffix("#$anchor")
+                        else -> raw.substringBeforeLast('#')
+                    }
+                }
                 .removePrefix("/")
-            return "$base$entryPath?$READER_CHAPTER_QUERY_PARAM=${chapter.index}"
+            val encodedPath = ReaderPathMath.encodePathSegments(rawEntryPath)
+            return "$base$encodedPath?$READER_CHAPTER_QUERY_PARAM=${chapter.index}"
         }
 
         fun resolveChapterUrls(bookUuid: String, chapters: List<Chapter>): List<String?> {
@@ -856,15 +882,19 @@ class BookAssetProvider(
                 "bmp" -> "image/bmp"
                 "ico" -> "image/x-icon"
                 "xhtml", "html", "htm" -> "text/html"
+                "xml" -> "application/xml"
                 "otf" -> "font/otf"
-                "ttf" -> "font/ttf"
+                "ttf", "ttc" -> "font/ttf"
                 "woff" -> "font/woff"
                 "woff2" -> "font/woff2"
                 "eot" -> "application/vnd.ms-fontobject"
                 "sfnt" -> "font/sfnt"
                 "mp3" -> "audio/mpeg"
-                "m4a" -> "audio/mp4"
-                "mp4" -> "video/mp4"
+                "m4a", "aac" -> "audio/mp4"
+                "ogg" -> "audio/ogg"
+                "wav" -> "audio/wav"
+                "mp4", "m4v" -> "video/mp4"
+                "webm" -> "video/webm"
                 else -> "application/octet-stream"
             }
         }

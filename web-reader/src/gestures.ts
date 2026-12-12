@@ -651,7 +651,22 @@ export function initGestures(): () => void {
         }
     };
 
+    const onDocumentClick = (e: MouseEvent) => {
+        const target = e.target;
+        if (!target || !(target instanceof Element)) return;
+        const anchorEl = target.closest('a[href]');
+        if (!anchorEl) return;
+        const rawHref = anchorEl.getAttribute('href')?.trim() || '';
+        if (!rawHref.startsWith('#') || rawHref.length <= 1) return;
+        const targetId = rawHref.slice(1);
+        if (stageManager.scrollToAnchor(targetId)) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    };
+
     if (typeof document.addEventListener === 'function') {
+        document.addEventListener('click', onDocumentClick);
         document.addEventListener('contextmenu', onContextMenu);
         document.addEventListener('touchstart', onTouchStart, { passive: true });
         document.addEventListener('touchcancel', onTouchCancel, { passive: true });
@@ -670,6 +685,7 @@ export function initGestures(): () => void {
         if (activeGestureCleanup === cleanup) activeGestureCleanup = null;
         unsubscribeLayout();
         if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+            document.removeEventListener('click', onDocumentClick);
             document.removeEventListener('contextmenu', onContextMenu);
             document.removeEventListener('touchstart', onTouchStart);
             syncTouchMoveListener(null);

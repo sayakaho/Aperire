@@ -104,7 +104,7 @@ object EpubParser {
      * 终态封面文件要么完整存在，要么完全不存在，杜绝库预检 (`length() > 0`) 命中半截文件后永不重试。
      */
     fun extractCover(archive: BookArchive, coverPath: String?, outputFile: File): Boolean {
-        if (coverPath == null || coverPath.endsWith(".svg", ignoreCase = true) || !archive.hasEntry(coverPath)) return false
+        if (coverPath == null || !archive.hasEntry(coverPath)) return false
         val parent = outputFile.parentFile ?: return false
         parent.mkdirs()
         // 唯一临时名：同一本书的封面可能被多个调用方并发请求，共享临时名会写入互相覆盖
@@ -161,7 +161,7 @@ object EpubParser {
     }
 
     fun readCoverBytes(archive: BookArchive, coverPath: String?): ByteArray? {
-        if (coverPath == null || coverPath.endsWith(".svg", ignoreCase = true) || !archive.hasEntry(coverPath)) {
+        if (coverPath == null || !archive.hasEntry(coverPath)) {
             return null
         }
         return archive.useEntryStream(coverPath) { input ->

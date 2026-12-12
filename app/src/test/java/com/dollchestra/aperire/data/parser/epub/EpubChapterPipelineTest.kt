@@ -1,6 +1,8 @@
 package com.dollchestra.aperire.data.parser.epub
 
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.ChapterBundlePayload
+import com.dollchestra.aperire.domain.reader.ReaderJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -778,6 +780,81 @@ class EpubChapterPipelineTest {
             val doc = org.jsoup.Jsoup.parse(html)
             assertEquals("解析层不应静态包裹 mr-multi-image-page", 0, doc.select(".mr-multi-image-page").size)
             assertEquals("应平铺保留全部 3 个 mr-image-container", 3, doc.select(".mr-image-container").size)
+        }
+    }
+
+    @Test
+    fun testSelfClosingNonVoidXhtmlTagsBodyStylesFixedViewportAndAnchorRebase() {
+        val tempZip = File.createTempFile("test_xhtml_compat_", ".epub").apply { deleteOnExit() }
+        val pngHeader = byteArrayOf(
+            0x89.toByte(), 0x50.toByte(), 0x4E.toByte(), 0x47.toByte(),
+            0x0D.toByte(), 0x0A.toByte(), 0x1A.toByte(), 0x0A.toByte(),
+            0x00, 0x00, 0x00, 0x0D,
+            'I'.code.toByte(), 'H'.code.toByte(), 'D'.code.toByte(), 'R'.code.toByte(),
+            0x00, 0x00, 0x03, 0x20, // 800
+            0x00, 0x00, 0x04, 0xB0.toByte(), // 1200
+            0x08, 0x06, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00
+        )
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("OEBPS/Images/pic 1.png"))
+            zip.write(pngHeader)
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry("OEBPS/Text/ch1.xhtml"))
+            zip.write(
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <html xmlns="http://www.w3.org/1999/xhtml">
+                <head>
+                    <title/>
+                    <meta name="viewport" content="width=800, height=1200"/>
+                    <link rel="stylesheet" href="../Styles/head.css"/>
+                    <script src="unused.js"/>
+                </head>
+                <body>
+                    <style>.body-rule { color: green; }</style>
+                    <a id="top"/>
+                    <div class="spacer"/>
+                    <p>正文完好无损 <a href="../Text/ch2.xhtml#note1">注释</a></p>
+                    <svg viewBox="0 0 800 1200"><title>cover</title><g><image xlink:href="../Images/pic%201.png"/></g></svg>
+                </body>
+                </html>
+                """.trimIndent().toByteArray(Charsets.UTF_8)
+            )
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(tempZip).use { archive ->
+            val chapter = Chapter(bookId = 88L, index = 0, title = "Ch1", resourcePath = "OEBPS/Text/ch1.xhtml")
+            val json = pipeline.processChapterBundleJson(
+                archive = archive,
+                bookId = 88L,
+                targetPath = "OEBPS/Text/ch1.xhtml",
+                chapters = listOf(chapter),
+                resourcePrefix = "/books/compat-uuid/"
+            )
+            val payload = ReaderJson.decodeFromString<ChapterBundlePayload>(json)
+
+            assertTrue(
+                "title/> 展开后 head stylesheet 不应被吞噬",
+                payload.externalCssUrls.contains("/books/compat-uuid/OEBPS/Styles/head.css")
+            )
+            assertTrue("body 内 style 应被提取", payload.inlineCss.contains(".body-rule"))
+            assertTrue("固定版式 viewport 应被提取", payload.isFixedLayout)
+            assertEquals(800, payload.viewportWidth)
+            assertEquals(1200, payload.viewportHeight)
+            assertTrue("script/> 展开后正文不应被删除", payload.sectionHtml.contains("正文完好无损"))
+            assertTrue(
+                "书内相对链接应正确变基并保留锚点",
+                payload.sectionHtml.contains("""href="/books/compat-uuid/OEBPS/Text/ch2.xhtml#note1"""")
+            )
+            assertTrue(
+                "含空格图片应被按段编码并注入固有宽高",
+                payload.sectionHtml.contains("""src="/books/compat-uuid/OEBPS/Images/pic%201.png"""")
+            )
+            assertTrue(payload.sectionHtml.contains("""width="800""""))
+            assertTrue(payload.sectionHtml.contains("""height="1200""""))
         }
     }
 }

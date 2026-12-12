@@ -33,8 +33,11 @@ internal data class EpubChaptersResult(
 internal object EpubTocParser {
 
     private const val HEADING_SNIFF_MAX_BYTES = 8192
+    private const val MAX_MERGED_SLICE_COUNT = 8
+    private const val MAX_MERGED_CHAPTER_BYTES = 512L * 1024L
     private val HEADING_REGEX = Regex("""<h[12]\b[^>]*>(.*?)</h[12]>""", RegexOption.IGNORE_CASE)
     private val HTML_TAG_REGEX = Regex("""<[^>]+>""")
+    private val FALLBACK_CHAPTER_EXTENSIONS = setOf("xhtml", "html", "htm")
 
     private val WHITESPACE_REGEX = Regex("""\s+""")
 
@@ -49,12 +52,23 @@ internal object EpubTocParser {
             if (navItems.isNotEmpty()) return navItems
         }
 
-        // 2. 其次尝试 EPUB 2 NCX
-        val ncxItem = packageInfo.manifest.values.firstOrNull {
-            it.mediaType.equals("application/x-dtbncx+xml", ignoreCase = true) || it.id.equals("ncx", ignoreCase = true)
+        // 2. 其次尝试 EPUB 2 NCX（优先 <spine toc="..."> 显式引用，再按 media-type / id / 扩展名兜底）
+        val ncxItem = packageInfo.spineTocId?.let { tocId ->
+            packageInfo.manifest[tocId]
+                ?: packageInfo.manifest.values.firstOrNull { it.id.equals(tocId, ignoreCase = true) }
+        } ?: packageInfo.manifest.values.firstOrNull {
+            it.mediaType.equals("application/x-dtbncx+xml", ignoreCase = true) ||
+                it.id.equals("ncx", ignoreCase = true) ||
+                it.fullPath.endsWith(".ncx", ignoreCase = true)
         }
         if (ncxItem != null && archive.hasEntry(ncxItem.fullPath)) {
-            val ncxItems = extractTocFromNcx(archive, ncxItem)
+            val ncxItems = extractTocFromNcx(archive, ncxItem.fullPath)
+            if (ncxItems.isNotEmpty()) return ncxItems
+        }
+
+        val fallbackNcxPath = archive.findFirstEntry { it.endsWith(".ncx", ignoreCase = true) }
+        if (fallbackNcxPath != null) {
+            val ncxItems = extractTocFromNcx(archive, fallbackNcxPath)
             if (ncxItems.isNotEmpty()) return ncxItems
         }
 
@@ -63,7 +77,7 @@ internal object EpubTocParser {
 
     private fun extractTocFromNav(archive: EpubArchive, navItem: EpubManifestItem): List<EpubTocItem> {
         val navBaseDir = if (navItem.fullPath.contains('/')) navItem.fullPath.substringBeforeLast('/') + "/" else ""
-        val content = archive.readText(navItem.fullPath)
+        val content = archive.readTextLenient(navItem.fullPath)
         val doc = Jsoup.parse(content)
 
         val tocNav = doc.select("*|nav").firstOrNull { nav ->
@@ -73,18 +87,18 @@ internal object EpubTocParser {
             } ||
             nav.hasClass("toc") ||
             nav.id().equals("toc", ignoreCase = true)
-        } ?: doc.selectFirst("*|nav:has(*|ol)") ?: doc.selectFirst("*|nav") ?: return emptyList()
+        } ?: doc.selectFirst("*|nav:has(*|ol), *|nav:has(*|ul)") ?: doc.selectFirst("*|nav") ?: return emptyList()
 
-        val topOl = tocNav.selectFirst("> *|ol") ?: tocNav.selectFirst("*|ol") ?: return emptyList()
+        val topList = tocNav.selectFirst("> *|ol, > *|ul") ?: tocNav.selectFirst("*|ol, *|ul") ?: return emptyList()
 
-        fun parseOl(ol: Element): List<EpubTocItem> {
+        fun parseList(listEl: Element): List<EpubTocItem> {
             val items = mutableListOf<EpubTocItem>()
-            for (li in ol.children().filter { it.localTagName().equals("li", ignoreCase = true) }) {
+            for (li in listEl.children().filter { it.localTagName().equals("li", ignoreCase = true) }) {
                 val a = li.selectFirst("> *|a, > *|span > *|a") ?: li.selectFirst("*|a")
                 val title = a?.text()?.trim() ?: li.selectFirst("> *|span, > *|h1, > *|h2, > *|h3")?.text()?.trim() ?: ""
                 val rawHref = a?.attr("href")?.trim() ?: ""
-                val subOl = li.selectFirst("> *|ol") ?: li.selectFirst("*|ol")
-                val subItems = if (subOl != null) parseOl(subOl) else emptyList()
+                val subList = li.selectFirst("> *|ol, > *|ul") ?: li.selectFirst("*|ol, *|ul")
+                val subItems = if (subList != null) parseList(subList) else emptyList()
 
                 if (title.isNotEmpty() && rawHref.isNotEmpty()) {
                     val fullHref = if (rawHref.startsWith("#")) {
@@ -102,12 +116,12 @@ internal object EpubTocParser {
             return items
         }
 
-        return parseOl(topOl)
+        return parseList(topList)
     }
 
-    private fun extractTocFromNcx(archive: EpubArchive, ncxItem: EpubManifestItem): List<EpubTocItem> {
-        val ncxBaseDir = if (ncxItem.fullPath.contains('/')) ncxItem.fullPath.substringBeforeLast('/') + "/" else ""
-        val content = archive.readText(ncxItem.fullPath)
+    private fun extractTocFromNcx(archive: EpubArchive, ncxPath: String): List<EpubTocItem> {
+        val ncxBaseDir = if (ncxPath.contains('/')) ncxPath.substringBeforeLast('/') + "/" else ""
+        val content = archive.readTextLenient(ncxPath)
         val doc = Jsoup.parse(content, "", Parser.xmlParser())
         val navMap = doc.selectFirst("*|navMap") ?: return emptyList()
 
@@ -116,7 +130,7 @@ internal object EpubTocParser {
             val rawSrc = np.selectFirst("> *|content")?.attr("src")?.trim() ?: ""
             val resolvedHref = if (rawSrc.isNotEmpty()) {
                 val fullHref = if (rawSrc.startsWith("#")) {
-                    ncxItem.fullPath + rawSrc
+                    ncxPath + rawSrc
                 } else {
                     ReaderPathMath.resolveRelative(ncxBaseDir, ReaderPathMath.safeDecodeUrl(rawSrc))
                 }
@@ -195,7 +209,14 @@ internal object EpubTocParser {
         val scratchBuffer = ByteArray(16 * 1024)
         var totalWordCount = 0L
 
-        val spineMetas = packageInfo.spine.mapIndexed { index, entryPath ->
+        val validSpinePaths = packageInfo.spine.filter { archive.hasEntry(ReaderPathMath.normalizePath(it)) }
+        val effectiveSpine = when {
+            validSpinePaths.isNotEmpty() -> validSpinePaths
+            packageInfo.spine.isNotEmpty() -> packageInfo.spine
+            else -> discoverFallbackHtmlSpine(archive, packageInfo)
+        }
+
+        val spineMetas = effectiveSpine.mapIndexed { index, entryPath ->
             val normPath = ReaderPathMath.normalizePath(entryPath)
             val byteSize = archive.getEntrySize(normPath)
             val tocItems = tocItemsBySpine[normPath.lowercase()] ?: emptyList()
@@ -212,14 +233,14 @@ internal object EpubTocParser {
                 if (streamed >= 0L) {
                     streamed
                 } else {
-                    archive.readTextOrNull(normPath)?.let(WordCounter::countHtml) ?: 0L
+                    runCatching { archive.readTextLenient(normPath) }.getOrNull()?.let(WordCounter::countHtml) ?: 0L
                 }
             } else {
                 0L
             }
             totalWordCount += exactWords
 
-            val heading = if (flatToc.isEmpty() && archive.hasEntry(normPath)) {
+            val heading = if ((flatToc.isEmpty() || tocItems.isEmpty()) && archive.hasEntry(normPath)) {
                 try {
                     val html = archive.readTextPrefix(normPath, HEADING_SNIFF_MAX_BYTES)
                     val rawH = HEADING_REGEX.find(html)?.groupValues?.get(1)
@@ -335,13 +356,20 @@ internal object EpubTocParser {
                     )
                 } else {
                     // 当前文件未在 TOC 中直接列出
-                    if (currentDraft != null) {
-                        // 属于当前逻辑章节的连续分卷切片（如 ch1_0001 -> ch1_0002 等）
+                    val canMergeIntoCurrent = currentDraft != null &&
+                        currentDraft.spinePaths.size < MAX_MERGED_SLICE_COUNT &&
+                        (currentDraft.byteLength + meta.byteSize) <= MAX_MERGED_CHAPTER_BYTES
+                    if (canMergeIntoCurrent) {
+                        // 属于当前逻辑章节的连续分卷切片（如 ch1_0001 -> ch1_0002 等），受上限保护防巨型合章 OOM
                         currentDraft.spinePaths.add(meta.path)
                         currentDraft.byteLength += meta.byteSize
                         currentDraft.wordCount += meta.wordCount
                     } else {
-                        // 处于首个 TOC 项之前或多锚点切片后的未列入目录文件
+                        if (currentDraft != null) {
+                            chapters.add(currentDraft.toChapter(chapters.size))
+                            currentDraft = null
+                        }
+                        // 处于首个 TOC 项之前、多锚点切片后，或超过合并上限的独立文件
                         val title = if (meta.isCover) {
                             "封面"
                         } else {
@@ -403,6 +431,21 @@ internal object EpubTocParser {
             wordCount = totalWordCount,
             tocTree = finalTocTree
         )
+    }
+
+    private fun discoverFallbackHtmlSpine(
+        archive: EpubArchive,
+        packageInfo: EpubPackageInfo
+    ): List<String> {
+        val navPaths = packageInfo.manifest.values
+            .filter { it.properties.contains("nav", ignoreCase = true) }
+            .mapTo(HashSet()) { it.fullPath.lowercase() }
+        return archive.listEntries()
+            .filter { path ->
+                val ext = path.substringAfterLast('.', "").lowercase()
+                ext in FALLBACK_CHAPTER_EXTENSIONS && path.lowercase() !in navPaths
+            }
+            .sortedWith(String.CASE_INSENSITIVE_ORDER)
     }
 
     /**
