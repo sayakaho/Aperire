@@ -7,6 +7,7 @@
 **Jetpack Compose、Navigation 3、Material 3 Expressive で構築された、ローカルファーストかつ拡張可能な Android 向け EPUB・MOBI・AZW3・TXT リーダー。統一 TypeScript リーディングステージとサンドボックス化 QuickJS ソース拡張機能を搭載。**
 
 [![Release](https://img.shields.io/github/v/release/sayakaho/Aperire?sort=semver&label=Release)](https://github.com/sayakaho/Aperire/releases/latest)
+[![Stars](https://img.shields.io/github/stars/sayakaho/Aperire?label=Stars)](https://github.com/sayakaho/Aperire/stargazers)
 [![Nightly](https://img.shields.io/badge/Nightly-Pre--release-0F766E)](https://github.com/sayakaho/Aperire/releases/tag/nightly)
 [![CI](https://github.com/sayakaho/Aperire/actions/workflows/ci.yml/badge.svg)](https://github.com/sayakaho/Aperire/actions/workflows/ci.yml)
 [![Android](https://img.shields.io/badge/Android-12%2B-3DDC84.svg)](https://developer.android.com/)
@@ -242,3 +243,15 @@ Aperire はローカルファーストで設計されており、オンライン
 ## ライセンス
 
 [GNU General Public License v3.0 or later](../../LICENSE)（`GPL-3.0-or-later`）の下で公開されています。
+
+## Star History
+
+<div align="center">
+  <a href="https://www.star-history.com/#sayakaho/Aperire&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=sayakaho/Aperire&type=Date&theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=sayakaho/Aperire&type=Date" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=sayakaho/Aperire&type=Date" />
+    </picture>
+  </a>
+</div>

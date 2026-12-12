@@ -7,6 +7,7 @@
 **本地优先、可扩展的 Android 电子书阅读器（支持 EPUB、MOBI、AZW3 与 TXT），基于 Jetpack Compose、Navigation 3 与 Material 3 Expressive 构建，搭载统一 TypeScript 阅读舞台与沙箱化 QuickJS 书源扩展引擎。**
 
 [![Release](https://img.shields.io/github/v/release/sayakaho/Aperire?sort=semver&label=Release)](https://github.com/sayakaho/Aperire/releases/latest)
+[![Stars](https://img.shields.io/github/stars/sayakaho/Aperire?label=Stars)](https://github.com/sayakaho/Aperire/stargazers)
 [![Nightly](https://img.shields.io/badge/Nightly-Pre--release-0F766E)](https://github.com/sayakaho/Aperire/releases/tag/nightly)
 [![CI](https://github.com/sayakaho/Aperire/actions/workflows/ci.yml/badge.svg)](https://github.com/sayakaho/Aperire/actions/workflows/ci.yml)
 [![Android](https://img.shields.io/badge/Android-12%2B-3DDC84.svg)](https://developer.android.com/)
@@ -242,3 +243,15 @@ Aperire 坚持本地优先原则：不内置任何在线书源，不运营任何
 ## 开源许可
 
 本项目基于 [GNU General Public License v3.0 or later](../../LICENSE)（`GPL-3.0-or-later`）协议开源发布。
+
+## Star History
+
+<div align="center">
+  <a href="https://www.star-history.com/#sayakaho/Aperire&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=sayakaho/Aperire&type=Date&theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=sayakaho/Aperire&type=Date" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=sayakaho/Aperire&type=Date" />
+    </picture>
+  </a>
+</div>
