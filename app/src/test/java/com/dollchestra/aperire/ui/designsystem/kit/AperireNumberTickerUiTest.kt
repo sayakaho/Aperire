@@ -8,12 +8,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
@@ -32,6 +34,9 @@ class AperireNumberTickerUiTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    private fun digitLeafMatcher(digit: String): SemanticsMatcher =
+        hasText(digit) and SemanticsMatcher("isNotClearingSemantics") { !it.config.isClearingSemantics }
 
     @Test
     fun incrementSingleDigit_onlyChangedPlaceSlidesWhileUnchangedDigitsStayStill() {
@@ -55,27 +60,31 @@ class AperireNumberTickerUiTest {
         composeRule.onNodeWithText("12").assertIsDisplayed()
 
         val initialTensBounds = composeRule
-            .onNodeWithText("1", useUnmergedTree = true)
+            .onNode(digitLeafMatcher("1"), useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val initialOnesBounds = composeRule
-            .onNodeWithText("2", useUnmergedTree = true)
+            .onNode(digitLeafMatcher("2"), useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
 
         composeRule.mainClock.autoAdvance = false
         composeRule.onNodeWithText("Inc").performSemanticsAction(SemanticsActions.OnClick)
+        Snapshot.sendApplyNotifications()
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.mainClock.advanceTimeBy(64L)
 
         // 十位未变化：仅存单个 "1" 节点且纵坐标无位移；个位 "2" 向上滑出、"3" 从下滑入。
-        assertEquals(1, composeRule.onAllNodesWithText("1", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(
+            1,
+            composeRule.onAllNodes(digitLeafMatcher("1"), useUnmergedTree = true).fetchSemanticsNodes().size,
+        )
         val midTensBounds = composeRule
-            .onNodeWithText("1", useUnmergedTree = true)
+            .onNode(digitLeafMatcher("1"), useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val exitingOnesBounds = composeRule
-            .onNodeWithText("2", useUnmergedTree = true)
+            .onNode(digitLeafMatcher("2"), useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val enteringOnesBounds = composeRule
-            .onNodeWithText("3", useUnmergedTree = true)
+            .onNode(digitLeafMatcher("3"), useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
 
         assertTrue(
@@ -95,7 +104,7 @@ class AperireNumberTickerUiTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("13").assertIsDisplayed()
-        composeRule.onNodeWithText("2", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNode(digitLeafMatcher("2"), useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
@@ -123,23 +132,24 @@ class AperireNumberTickerUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("9").assertIsDisplayed()
         val initialNineBounds = composeRule
-            .onNodeWithText("9", useUnmergedTree = true)
+            .onNode(digitLeafMatcher("9"), useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
 
         // 9 -> 10：数值增大，尽管 '0' < '9'，个位仍应按全局增幅向上滚出、新位 '1' 从下滚入。
         composeRule.mainClock.autoAdvance = false
         composeRule.onNodeWithText("Inc").performSemanticsAction(SemanticsActions.OnClick)
+        Snapshot.sendApplyNotifications()
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.mainClock.advanceTimeBy(64L)
 
         val exitingNineBounds = composeRule
-            .onNodeWithText("9", useUnmergedTree = true)
+            .onNode(digitLeafMatcher("9"), useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val enteringZeroBounds = composeRule
-            .onNodeWithText("0", useUnmergedTree = true)
+            .onNode(digitLeafMatcher("0"), useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val enteringOneBounds = composeRule
-            .onNodeWithText("1", useUnmergedTree = true)
+            .onNode(digitLeafMatcher("1"), useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
 
         assertTrue(exitingNineBounds.top.value < initialNineBounds.top.value)
@@ -151,26 +161,27 @@ class AperireNumberTickerUiTest {
         composeRule.onNodeWithText("10").assertIsDisplayed()
 
         val settledOneBounds = composeRule
-            .onNodeWithText("1", useUnmergedTree = true)
+            .onNode(digitLeafMatcher("1"), useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val settledZeroBounds = composeRule
-            .onNodeWithText("0", useUnmergedTree = true)
+            .onNode(digitLeafMatcher("0"), useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
 
         // 10 -> 9：数值减小，十位 '1' 与个位 '0' 同步向下滚出，新个位 '9' 从上滚入。
         composeRule.mainClock.autoAdvance = false
         composeRule.onNodeWithText("Dec").performSemanticsAction(SemanticsActions.OnClick)
+        Snapshot.sendApplyNotifications()
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.mainClock.advanceTimeBy(64L)
 
         val exitingOneBounds = composeRule
-            .onNodeWithText("1", useUnmergedTree = true)
+            .onNode(digitLeafMatcher("1"), useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val exitingZeroBounds = composeRule
-            .onNodeWithText("0", useUnmergedTree = true)
+            .onNode(digitLeafMatcher("0"), useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val enteringNineBounds = composeRule
-            .onNodeWithText("9", useUnmergedTree = true)
+            .onNode(digitLeafMatcher("9"), useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
 
         assertTrue(exitingOneBounds.top.value > settledOneBounds.top.value)
@@ -180,8 +191,8 @@ class AperireNumberTickerUiTest {
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
         composeRule.onNodeWithText("9").assertIsDisplayed()
-        composeRule.onNodeWithText("1", useUnmergedTree = true).assertDoesNotExist()
-        composeRule.onNodeWithText("0", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNode(digitLeafMatcher("1"), useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNode(digitLeafMatcher("0"), useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

@@ -403,7 +403,7 @@ class CategoryAutoRuleTest {
 
     @Test
     fun `evaluates uncategorized auto-rule in second pass without cyclic feedback`() {
-        val manualBook = sampleBook(id = 1L, title = "手动书", format = "epub")
+        val manualBook = sampleBook(id = 1L, title = "手动书", subjects = "文学", format = "epub")
         val ruleMatchedBook = sampleBook(id = 2L, title = "科幻书", subjects = "科幻", format = "epub")
         val uncategorizedEpub = sampleBook(id = 3L, title = "未整理EPUB", subjects = "随笔", format = "epub")
         val uncategorizedTxt = sampleBook(id = 4L, title = "未整理TXT", subjects = "随笔", format = "txt")

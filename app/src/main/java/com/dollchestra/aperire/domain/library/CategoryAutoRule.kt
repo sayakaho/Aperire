@@ -175,41 +175,52 @@ data class CategoryRuleCondition(
                 mergeCjkVariants = mergeCjkVariants
             )
             CategoryRuleField.Format -> book.format.equals(target, ignoreCase = true)
-            CategoryRuleField.SourcePath -> {
-                val candidates = buildList {
-                    book.originalFileName.trim().takeIf { it.isNotEmpty() }?.let(::add)
-                    book.extractOriginalDirectoryName()?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
-                }
-                matchMultiValues(candidates, target, mergeCjkVariants = mergeCjkVariants)
-            }
-            CategoryRuleField.ImportOrigin -> {
-                val expected = BookImportOrigin.fromRuleValue(target) ?: return false
-                val actual = book.resolveImportOrigin()
-                when (operator) {
-                    CategoryRuleOperator.NOT_EQUALS -> actual != expected
-                    else -> actual == expected
-                }
-            }
-            CategoryRuleField.ReadingStatus -> {
-                val expected = BookshelfReadingStatusFilter.fromRuleValue(target) ?: return false
-                val actual = readingStatus ?: book.resolveReadingStatus(null)
-                when (operator) {
-                    CategoryRuleOperator.NOT_EQUALS -> actual != expected
-                    else -> actual == expected
-                }
-            }
-            CategoryRuleField.CategoryStatus -> {
-                val expected = CategoryMembershipFilter.fromRuleValue(target) ?: return false
-                val matchesExpected = when (expected) {
-                    CategoryMembershipFilter.Uncategorized -> !isCategorized
-                    CategoryMembershipFilter.Categorized -> isCategorized
-                }
-                when (operator) {
-                    CategoryRuleOperator.NOT_EQUALS -> !matchesExpected
-                    else -> matchesExpected
-                }
-            }
+            CategoryRuleField.SourcePath -> matchSourcePath(book, target, mergeCjkVariants)
+            CategoryRuleField.ImportOrigin -> matchImportOrigin(book, target)
+            CategoryRuleField.ReadingStatus -> matchReadingStatus(book, readingStatus, target)
+            CategoryRuleField.CategoryStatus -> matchCategoryStatus(target, isCategorized)
         }
+    }
+
+    private fun matchSourcePath(
+        book: Book,
+        target: String,
+        mergeCjkVariants: Boolean
+    ): Boolean {
+        val candidates = buildList {
+            book.originalFileName.trim().takeIf { it.isNotEmpty() }?.let(::add)
+            book.extractOriginalDirectoryName()?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+        }
+        return matchMultiValues(candidates, target, mergeCjkVariants = mergeCjkVariants)
+    }
+
+    private fun matchImportOrigin(book: Book, target: String): Boolean {
+        val expected = BookImportOrigin.fromRuleValue(target) ?: return false
+        return applyEqualityOperator(book.resolveImportOrigin() == expected)
+    }
+
+    private fun matchReadingStatus(
+        book: Book,
+        readingStatus: BookshelfReadingStatusFilter?,
+        target: String
+    ): Boolean {
+        val expected = BookshelfReadingStatusFilter.fromRuleValue(target) ?: return false
+        val actual = readingStatus ?: book.resolveReadingStatus(null)
+        return applyEqualityOperator(actual == expected)
+    }
+
+    private fun matchCategoryStatus(target: String, isCategorized: Boolean): Boolean {
+        val expected = CategoryMembershipFilter.fromRuleValue(target) ?: return false
+        val matchesExpected = when (expected) {
+            CategoryMembershipFilter.Uncategorized -> !isCategorized
+            CategoryMembershipFilter.Categorized -> isCategorized
+        }
+        return applyEqualityOperator(matchesExpected)
+    }
+
+    private fun applyEqualityOperator(matchesExpected: Boolean): Boolean = when (operator) {
+        CategoryRuleOperator.NOT_EQUALS -> !matchesExpected
+        else -> matchesExpected
     }
 
     private fun matchAliasAwareValue(
@@ -244,11 +255,16 @@ data class CategoryRuleCondition(
         val targetKey = aliasIndex.resolveGroupIdentity(scope, target, mergeCjkVariants).key
         val sameIdentity = candidateKey.isNotEmpty() && candidateKey == targetKey
 
+        val matchesEqual = sameIdentity ||
+            candidateVariants.any { cv -> targetVariants.any { tv -> cv == tv } }
+        val matchesContains = sameIdentity ||
+            candidateVariants.any { cv -> targetVariants.any { tv -> cv.contains(tv) } }
+
         return when (operator) {
-            CategoryRuleOperator.EQUALS -> sameIdentity || candidateVariants.any { cv -> targetVariants.any { tv -> cv == tv } }
-            CategoryRuleOperator.NOT_EQUALS -> !(sameIdentity || candidateVariants.any { cv -> targetVariants.any { tv -> cv == tv } })
-            CategoryRuleOperator.CONTAINS -> sameIdentity || candidateVariants.any { cv -> targetVariants.any { tv -> cv.contains(tv) } }
-            CategoryRuleOperator.NOT_CONTAINS -> !(sameIdentity || candidateVariants.any { cv -> targetVariants.any { tv -> cv.contains(tv) } })
+            CategoryRuleOperator.EQUALS -> matchesEqual
+            CategoryRuleOperator.NOT_EQUALS -> !matchesEqual
+            CategoryRuleOperator.CONTAINS -> matchesContains
+            CategoryRuleOperator.NOT_CONTAINS -> !matchesContains
             CategoryRuleOperator.REGEX -> false
         }
     }
@@ -397,13 +413,17 @@ fun resolveCategorizedBookIds(
     for (category in categories) {
         if (excludingCategoryId != null && category.id == excludingCategoryId) continue
         manualCategoryBookMap[category.id]?.let(categorized::addAll)
-        val rule = category.autoRule?.takeIf { it.isActive && !it.usesCategoryStatus } ?: continue
-        for (book in books) {
-            if (book.id in categorized) continue
-            val status = readingStatusByBookId[book.id] ?: book.resolveReadingStatus(null)
-            if (rule.matches(book, status, aliasIndex = aliasIndex, mergeCjkVariants = mergeCjkVariants)) {
-                categorized.add(book.id)
-            }
+        val rule = category.autoRule?.takeIf { it.isActive && !it.usesCategoryStatus }
+        if (rule != null) {
+            collectMatchedBookIds(
+                books = books,
+                rule = rule,
+                readingStatusByBookId = readingStatusByBookId,
+                aliasIndex = aliasIndex,
+                mergeCjkVariants = mergeCjkVariants,
+                target = categorized,
+                skipAlreadyInTarget = true
+            )
         }
     }
     return categorized
@@ -423,76 +443,134 @@ fun resolveEffectiveCategoryBookMap(
     mergeCjkVariants: Boolean = true
 ): Map<Long, Set<Long>> {
     if (categories.isEmpty()) return manualCategoryBookMap
-    var hasActiveRule = false
-    var hasCategoryStatusRule = false
-    for (category in categories) {
-        val rule = category.autoRule?.takeIf { it.isActive } ?: continue
-        hasActiveRule = true
-        if (rule.usesCategoryStatus) {
-            hasCategoryStatusRule = true
-        }
-    }
-    if (!hasActiveRule) return manualCategoryBookMap
+    val activeRules = categories.mapNotNull { category -> category.autoRule?.takeIf { it.isActive } }
+    if (activeRules.isEmpty()) return manualCategoryBookMap
 
+    val hasCategoryStatusRule = activeRules.any { it.usesCategoryStatus }
     val result = HashMap<Long, Set<Long>>(categories.size)
     val categorizedInPass1 = if (hasCategoryStatusRule) HashSet<Long>() else null
 
-    // Pass 1: 手动绑定 + 普通自动规则
+    applyDirectCategoryRules(
+        books = books,
+        categories = categories,
+        manualCategoryBookMap = manualCategoryBookMap,
+        readingStatusByBookId = readingStatusByBookId,
+        aliasIndex = aliasIndex,
+        mergeCjkVariants = mergeCjkVariants,
+        result = result,
+        categorizedInPass1 = categorizedInPass1
+    )
+
+    if (hasCategoryStatusRule) {
+        applyCategoryStatusRules(
+            books = books,
+            categories = categories,
+            manualCategoryBookMap = manualCategoryBookMap,
+            readingStatusByBookId = readingStatusByBookId,
+            aliasIndex = aliasIndex,
+            mergeCjkVariants = mergeCjkVariants,
+            categorizedSet = categorizedInPass1.orEmpty(),
+            result = result
+        )
+    }
+
+    return result
+}
+
+private fun applyDirectCategoryRules(
+    books: List<Book>,
+    categories: List<Category>,
+    manualCategoryBookMap: Map<Long, Set<Long>>,
+    readingStatusByBookId: Map<Long, BookshelfReadingStatusFilter>,
+    aliasIndex: GroupAliasIndex,
+    mergeCjkVariants: Boolean,
+    result: MutableMap<Long, Set<Long>>,
+    categorizedInPass1: MutableSet<Long>?
+) {
     for (category in categories) {
         val manualIds = manualCategoryBookMap[category.id].orEmpty()
         if (categorizedInPass1 != null && manualIds.isNotEmpty()) {
             categorizedInPass1.addAll(manualIds)
         }
         val rule = category.autoRule?.takeIf { it.isActive }
-        if (rule == null) {
-            if (manualIds.isNotEmpty()) {
-                result[category.id] = manualIds
+        when {
+            rule == null -> if (manualIds.isNotEmpty()) result[category.id] = manualIds
+            rule.usesCategoryStatus -> Unit
+            else -> {
+                val combined = LinkedHashSet<Long>(manualIds)
+                collectMatchedBookIds(
+                    books = books,
+                    rule = rule,
+                    readingStatusByBookId = readingStatusByBookId,
+                    aliasIndex = aliasIndex,
+                    mergeCjkVariants = mergeCjkVariants,
+                    target = combined,
+                    alsoAddTo = categorizedInPass1
+                )
+                if (combined.isNotEmpty()) {
+                    result[category.id] = combined
+                }
             }
-            continue
         }
-        if (rule.usesCategoryStatus) continue
+    }
+}
 
-        val combined = LinkedHashSet<Long>(manualIds)
-        for (book in books) {
-            val status = readingStatusByBookId[book.id] ?: book.resolveReadingStatus(null)
-            if (rule.matches(book, status, aliasIndex = aliasIndex, mergeCjkVariants = mergeCjkVariants)) {
-                combined.add(book.id)
-                categorizedInPass1?.add(book.id)
-            }
-        }
+private fun applyCategoryStatusRules(
+    books: List<Book>,
+    categories: List<Category>,
+    manualCategoryBookMap: Map<Long, Set<Long>>,
+    readingStatusByBookId: Map<Long, BookshelfReadingStatusFilter>,
+    aliasIndex: GroupAliasIndex,
+    mergeCjkVariants: Boolean,
+    categorizedSet: Set<Long>,
+    result: MutableMap<Long, Set<Long>>
+) {
+    for (category in categories) {
+        val rule = category.autoRule?.takeIf { it.isActive && it.usesCategoryStatus } ?: continue
+        val combined = LinkedHashSet<Long>(manualCategoryBookMap[category.id].orEmpty())
+        collectMatchedBookIds(
+            books = books,
+            rule = rule,
+            readingStatusByBookId = readingStatusByBookId,
+            aliasIndex = aliasIndex,
+            mergeCjkVariants = mergeCjkVariants,
+            categorizedSet = categorizedSet,
+            target = combined
+        )
         if (combined.isNotEmpty()) {
             result[category.id] = combined
         }
     }
+}
 
-    // Pass 2: 依赖归类状态（未分类/已分类）的自动规则
-    if (hasCategoryStatusRule) {
-        val categorizedSet = categorizedInPass1.orEmpty()
-        for (category in categories) {
-            val rule = category.autoRule?.takeIf { it.isActive && it.usesCategoryStatus } ?: continue
-            val manualIds = manualCategoryBookMap[category.id].orEmpty()
-            val combined = LinkedHashSet<Long>(manualIds)
-            for (book in books) {
-                val status = readingStatusByBookId[book.id] ?: book.resolveReadingStatus(null)
-                if (
-                    rule.matches(
-                        book = book,
-                        readingStatus = status,
-                        aliasIndex = aliasIndex,
-                        mergeCjkVariants = mergeCjkVariants,
-                        isCategorized = book.id in categorizedSet
-                    )
-                ) {
-                    combined.add(book.id)
-                }
-            }
-            if (combined.isNotEmpty()) {
-                result[category.id] = combined
-            }
+private fun collectMatchedBookIds(
+    books: List<Book>,
+    rule: CategoryAutoRule,
+    readingStatusByBookId: Map<Long, BookshelfReadingStatusFilter>,
+    aliasIndex: GroupAliasIndex,
+    mergeCjkVariants: Boolean,
+    target: MutableSet<Long>,
+    alsoAddTo: MutableSet<Long>? = null,
+    categorizedSet: Set<Long>? = null,
+    skipAlreadyInTarget: Boolean = false
+) {
+    for (book in books) {
+        if (skipAlreadyInTarget && book.id in target) continue
+        val status = readingStatusByBookId[book.id] ?: book.resolveReadingStatus(null)
+        val isCategorized = categorizedSet != null && book.id in categorizedSet
+        if (
+            rule.matches(
+                book = book,
+                readingStatus = status,
+                aliasIndex = aliasIndex,
+                mergeCjkVariants = mergeCjkVariants,
+                isCategorized = isCategorized
+            )
+        ) {
+            target.add(book.id)
+            alsoAddTo?.add(book.id)
         }
     }
-
-    return result
 }
 
 data class CategoryRuleSuggestions(
@@ -569,11 +647,13 @@ data class CategoryRuleSuggestions(
             val canonicalOverrides = HashMap<String, String>()
             for (raw in rawValues) {
                 val trimmed = raw.trim()
-                if (trimmed.isEmpty()) continue
-                val identity = aliasIndex.resolveGroupIdentity(scope, trimmed, mergeCjkVariants)
-                if (identity.key.isEmpty()) continue
-                buckets.getOrPut(identity.key) { mutableListOf() }.add(trimmed)
-                identity.canonicalNameOverride?.let { canonicalOverrides.putIfAbsent(identity.key, it) }
+                if (trimmed.isNotEmpty()) {
+                    val identity = aliasIndex.resolveGroupIdentity(scope, trimmed, mergeCjkVariants)
+                    if (identity.key.isNotEmpty()) {
+                        buckets.getOrPut(identity.key) { mutableListOf() }.add(trimmed)
+                        identity.canonicalNameOverride?.let { canonicalOverrides.putIfAbsent(identity.key, it) }
+                    }
+                }
             }
             return buckets.entries
                 .sortedWith(compareByDescending<Map.Entry<String, MutableList<String>>> { it.value.size }.thenBy { it.key })
@@ -594,10 +674,12 @@ data class CategoryRuleSuggestions(
             val buckets = LinkedHashMap<String, MutableList<String>>()
             for (raw in rawValues) {
                 val trimmed = raw.trim()
-                if (trimmed.isEmpty()) continue
-                val key = normalizeSearchField(trimmed, mergeCjkVariants)
-                if (key.isEmpty()) continue
-                buckets.getOrPut(key) { mutableListOf() }.add(trimmed)
+                if (trimmed.isNotEmpty()) {
+                    val key = normalizeSearchField(trimmed, mergeCjkVariants)
+                    if (key.isNotEmpty()) {
+                        buckets.getOrPut(key) { mutableListOf() }.add(trimmed)
+                    }
+                }
             }
             return buckets.entries
                 .sortedWith(compareByDescending<Map.Entry<String, MutableList<String>>> { it.value.size }.thenBy { it.key })
