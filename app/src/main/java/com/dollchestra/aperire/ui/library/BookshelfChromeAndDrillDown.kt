@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.Category
@@ -180,7 +181,7 @@ internal fun BookshelfTopBarNavigationIcon(
                 Icon(
                     imageVector = if (inSelection) AperireIcons.Close else AperireIcons.ArrowBack,
                     contentDescription = stringResource(
-                        if (inSelection) R.string.bookshelf_action_close_selection else R.string.action_back
+                        if (inSelection) R.string.bookshelf_action_close_selection else DesignSystemR.string.action_back
                     )
                 )
             }

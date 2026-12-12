@@ -74,7 +74,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons

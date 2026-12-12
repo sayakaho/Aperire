@@ -38,14 +38,6 @@
     <string name="appearance_seed_color_custom">カスタムカラー</string>
     <string name="appearance_seed_color_system_dynamic">システム動的カラー</string>
     <string name="appearance_seed_color_dialog_title">カスタムテーマカラー</string>
-    <string name="color_preset_green">グリーン</string>
-    <string name="color_preset_coral">コーラル</string>
-    <string name="color_preset_pink">ピンク</string>
-    <string name="color_preset_purple">パープル</string>
-    <string name="color_preset_cyan">シアン</string>
-    <string name="color_preset_amber">アンバー</string>
-    <string name="color_preset_blue">ブルー</string>
-    <string name="color_preset_teal">ティール</string>
     <string name="appearance_color_system_title">カラースタイル</string>
     <string name="appearance_palette_style">パレットスタイル</string>
     <string name="appearance_palette_tonal_spot">Tonal Spot</string>

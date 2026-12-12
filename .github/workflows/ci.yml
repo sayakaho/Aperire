@@ -173,7 +173,7 @@ jobs:
                 extensions/*)
                   EXTENSIONS="true"
                   ;;
-                app/proguard-rules.pro|app/compose_compiler_config.conf|app/src/main/AndroidManifest.xml|app/build.gradle.kts|core/*/build.gradle.kts|core/*/proguard-rules.pro|feature/*/build.gradle.kts|feature/*/proguard-rules.pro|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/*|scripts/apk-size-report.py)
+                app/proguard-rules.pro|config/compose/*|app/src/main/AndroidManifest.xml|app/build.gradle.kts|core/*/build.gradle.kts|core/*/proguard-rules.pro|feature/*/build.gradle.kts|feature/*/proguard-rules.pro|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/*|scripts/apk-size-report.py)
                   ANDROID="true"
                   ANDROID_RELEASE="true"
                   ;;

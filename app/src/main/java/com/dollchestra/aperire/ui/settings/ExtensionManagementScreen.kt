@@ -53,6 +53,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.extension.repo.InstalledExtensionRecord
 import com.dollchestra.aperire.data.extension.repo.computeAddedDomains
@@ -632,7 +633,7 @@ fun ExtensionManagementContent(
                 IconButton(onClick = onClearSelection) {
                     Icon(
                         imageVector = AperireIcons.Close,
-                        contentDescription = stringResource(R.string.action_cancel),
+                        contentDescription = stringResource(DesignSystemR.string.action_cancel),
                     )
                 }
             }
@@ -1250,7 +1251,7 @@ private fun AddRepositoryDialog(
         },
         dismissButton = {
             TextButton(enabled = !isAdding, onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
+                Text(stringResource(DesignSystemR.string.action_cancel))
             }
         },
     )
@@ -1353,7 +1354,7 @@ internal fun InstallApprovalDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
+                Text(stringResource(DesignSystemR.string.action_cancel))
             }
         },
     )

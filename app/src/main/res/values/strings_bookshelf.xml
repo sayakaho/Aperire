@@ -304,9 +304,6 @@
     <string name="bookshelf_settings_sort_publish_date">Publication date</string>
     <string name="bookshelf_settings_sort_last_read">Last read</string>
     <string name="bookshelf_settings_sort_reading_progress">Reading progress</string>
-    <string name="bookshelf_settings_sort_order">Sort order</string>
-    <string name="bookshelf_settings_sort_descending">Descending</string>
-    <string name="bookshelf_settings_sort_ascending">Ascending</string>
     <string name="bookshelf_settings_category_title">Category management</string>
     <string name="bookshelf_settings_show_count">Show book count</string>
     <string name="bookshelf_settings_show_count_desc">Show book count on category labels</string>

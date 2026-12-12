@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.animateFloatAsState
 import coil3.compose.AsyncImage
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.extension.BadgeTone
 import com.dollchestra.aperire.domain.extension.ExtensionAuthRequiredException
 import com.dollchestra.aperire.domain.extension.ExtensionRateLimitException
@@ -614,7 +615,7 @@ fun DiscoverOpenUrlDialog(
         },
         dismissButton = {
             AperireDialogDismissButton(
-                text = stringResource(R.string.action_cancel),
+                text = stringResource(DesignSystemR.string.action_cancel),
                 onClick = { if (!isResolving) onDismiss() },
             )
         },

@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.system.AppLanguage
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
@@ -416,7 +417,7 @@ fun AppearanceSettingsContent(
             message = stringResource(R.string.appearance_reset_message),
             icon = AperireIcons.RestartAlt,
             confirmText = stringResource(R.string.appearance_reset_confirm),
-            dismissText = stringResource(R.string.action_cancel),
+            dismissText = stringResource(DesignSystemR.string.action_cancel),
             onConfirm = {
                 onAction(AppearanceAction.ResetToDefaults)
                 showResetDialog = false

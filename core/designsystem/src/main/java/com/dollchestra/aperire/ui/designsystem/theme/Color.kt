@@ -13,7 +13,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.ContrastLevelPreference
@@ -207,7 +207,7 @@ fun Color.toHex(): String = toArgb().toRgbHex()
 fun parseHexColor(hex: String, fallback: Color = Color(0xFF2E6B47)): Color =
     parseOptionalHexColor(hex) ?: fallback
 
-internal fun parseOptionalHexColor(hex: String?): Color? {
+fun parseOptionalHexColor(hex: String?): Color? {
     val cleanHex = hex?.trim()?.removePrefix("#").orEmpty()
     if (cleanHex.length != 6 && cleanHex.length != 8) return null
     val colorLong = cleanHex.toLongOrNull(16) ?: return null

@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfGridProgressStyle
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
@@ -606,7 +607,7 @@ private fun BookshelfSettingsDialogHost(
                 message = stringResource(R.string.bookshelf_settings_reset_message),
                 icon = AperireIcons.RestartAlt,
                 confirmText = stringResource(R.string.bookshelf_settings_reset_confirm),
-                dismissText = stringResource(R.string.action_cancel),
+                dismissText = stringResource(DesignSystemR.string.action_cancel),
                 onConfirm = onConfirmReset,
                 onDismiss = onDismiss,
             )
@@ -618,7 +619,7 @@ private fun BookshelfSettingsDialogHost(
                 message = stringResource(R.string.bookshelf_settings_clear_category_views_message),
                 icon = AperireIcons.RestartAlt,
                 confirmText = stringResource(R.string.bookshelf_settings_clear_category_views_confirm),
-                dismissText = stringResource(R.string.action_cancel),
+                dismissText = stringResource(DesignSystemR.string.action_cancel),
                 onConfirm = onConfirmClearCategoryViews,
                 onDismiss = onDismiss,
             )

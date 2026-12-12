@@ -62,6 +62,7 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.Category
@@ -554,7 +555,7 @@ private fun CategoryMergeDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 AperireDialogDismissButton(
-                    text = stringResource(R.string.action_cancel),
+                    text = stringResource(DesignSystemR.string.action_cancel),
                     onClick = onDismissRequest,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 )

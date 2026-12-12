@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.reader.WritingMode
 import com.dollchestra.aperire.data.storage.BitmapScaleMode
@@ -1493,7 +1494,7 @@ internal fun BookDetailRemoveDialog(
         },
         dismissButton = {
             AperireDialogDismissButton(
-                text = stringResource(R.string.action_cancel),
+                text = stringResource(DesignSystemR.string.action_cancel),
                 onClick = onDismiss
             )
         }

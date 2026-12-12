@@ -36,6 +36,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
 import com.dollchestra.aperire.domain.reader.ChineseConversionMode
 import com.dollchestra.aperire.domain.reader.CustomFontItem
@@ -567,7 +568,7 @@ private fun DisabledCssFiltersSheet(
                     .padding(bottom = 16.dp)
             ) {
                 Text(
-                    text = stringResource(R.string.action_confirm),
+                    text = stringResource(DesignSystemR.string.action_confirm),
                     fontWeight = FontWeight.SemiBold
                 )
             }

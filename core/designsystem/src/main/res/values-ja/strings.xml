@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_confirm">OK</string>
+    <string name="action_cancel">キャンセル</string>
+    <string name="action_back">戻る</string>
+    <string name="action_reset">デフォルトに戻す</string>
+
+    <string name="search_filter_all">すべて</string>
+    <string name="search_filter_clear">%1$sをクリア</string>
+
+    <string name="bookshelf_settings_sort_order">順序</string>
+    <string name="bookshelf_settings_sort_descending">降順</string>
+    <string name="bookshelf_settings_sort_ascending">昇順</string>
+
+    <string name="color_picker_hue">色相</string>
+    <string name="color_picker_saturation">彩度</string>
+    <string name="color_picker_brightness">明度</string>
+
+    <string name="color_preset_green">グリーン</string>
+    <string name="color_preset_coral">コーラル</string>
+    <string name="color_preset_pink">ピンク</string>
+    <string name="color_preset_purple">パープル</string>
+    <string name="color_preset_cyan">シアン</string>
+    <string name="color_preset_amber">アンバー</string>
+    <string name="color_preset_blue">ブルー</string>
+    <string name="color_preset_teal">ティール</string>
+</resources>

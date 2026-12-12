@@ -10,11 +10,7 @@
     <string name="nav_search">検索</string>
 
     <!-- 共通操作 (Common Actions) -->
-    <string name="action_confirm">OK</string>
-    <string name="action_cancel">キャンセル</string>
-    <string name="action_back">戻る</string>
     <string name="action_delete">削除</string>
-    <string name="action_reset">デフォルトに戻す</string>
 
     <!-- 検索 (Search) -->
     <string name="search_close">検索を閉じる</string>
@@ -31,7 +27,6 @@
     <plurals name="search_results_count">
         <item quantity="other">%1$d 件の結果</item>
     </plurals>
-    <string name="search_filter_all">すべて</string>
     <string name="search_filter_scope">対象</string>
     <string name="search_scope_title">タイトル</string>
     <string name="search_scope_author">著者</string>
@@ -41,7 +36,6 @@
     <string name="search_filter_status">状態</string>
     <string name="search_filter_format">形式</string>
     <string name="search_filter_origin">保存先</string>
-    <string name="search_filter_clear">%1$sをクリア</string>
     <string name="search_filter_status_reading">読書中</string>
     <string name="search_filter_status_unread">未読</string>
     <string name="search_filter_status_finished">読了</string>
@@ -58,11 +52,6 @@
         <item quantity="other">%1$d時間前</item>
     </plurals>
     <string name="time_yesterday">昨日</string>
-
-    <!-- カラーピッカー (Color Picker Dialog) -->
-    <string name="color_picker_hue">色相</string>
-    <string name="color_picker_saturation">彩度</string>
-    <string name="color_picker_brightness">明度</string>
 
     <!-- 通知権限 (Notification Permission) -->
     <string name="notification_permission_title">通知を有効にする</string>

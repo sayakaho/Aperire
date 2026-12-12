@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.extension.FilterOption
 import com.dollchestra.aperire.domain.extension.FormFieldSpec
 import com.dollchestra.aperire.domain.extension.SemanticIcon
@@ -722,7 +723,7 @@ private fun FormSettingDialog(
         },
         dismissButton = {
             AperireDialogDismissButton(
-                text = stringResource(R.string.action_cancel),
+                text = stringResource(DesignSystemR.string.action_cancel),
                 onClick = onDismiss,
             )
         },
@@ -933,7 +934,7 @@ private fun TextSettingDialog(
         },
         dismissButton = {
             AperireDialogDismissButton(
-                text = stringResource(R.string.action_cancel),
+                text = stringResource(DesignSystemR.string.action_cancel),
                 onClick = onDismiss,
             )
         },
@@ -996,7 +997,7 @@ private fun SecretSettingDialog(
         },
         dismissButton = {
             AperireDialogDismissButton(
-                text = stringResource(R.string.action_cancel),
+                text = stringResource(DesignSystemR.string.action_cancel),
                 onClick = onDismiss,
             )
         },
@@ -1080,7 +1081,7 @@ private fun NumberSettingDialog(
         },
         dismissButton = {
             AperireDialogDismissButton(
-                text = stringResource(R.string.action_cancel),
+                text = stringResource(DesignSystemR.string.action_cancel),
                 onClick = onDismiss,
             )
         },

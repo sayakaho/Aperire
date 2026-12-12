@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDialog
@@ -217,7 +218,7 @@ fun CategoryAssignmentDialog(
                 Spacer(modifier = Modifier.weight(1f))
 
                 AperireDialogDismissButton(
-                    text = stringResource(R.string.action_cancel),
+                    text = stringResource(DesignSystemR.string.action_cancel),
                     onClick = onDismissRequest,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 )
@@ -225,7 +226,7 @@ fun CategoryAssignmentDialog(
                 Spacer(modifier = Modifier.width(4.dp))
 
                 AperireDialogConfirmButton(
-                    text = stringResource(R.string.action_confirm),
+                    text = stringResource(DesignSystemR.string.action_confirm),
                     onClick = {
                         onConfirmDelta(
                             computeCategoryAssignmentDelta(

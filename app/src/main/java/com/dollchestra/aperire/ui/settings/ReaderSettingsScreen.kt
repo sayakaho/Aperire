@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
@@ -130,7 +131,7 @@ fun ReaderSettingsScreen(
             title = stringResource(R.string.reader_settings_reset_typography),
             message = stringResource(R.string.reader_settings_reset_typography_message),
             confirmText = stringResource(R.string.reader_settings_reset_typography_confirm),
-            dismissText = stringResource(R.string.action_cancel),
+            dismissText = stringResource(DesignSystemR.string.action_cancel),
             onConfirm = {
                 viewModel.onTypographyAction(TypographyAction.ResetTypographySettings)
                 showResetTypographyDialog = false

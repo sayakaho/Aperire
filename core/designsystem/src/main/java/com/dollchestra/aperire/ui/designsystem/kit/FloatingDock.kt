@@ -105,7 +105,7 @@ class DockScrollToTopController {
         extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
-    internal val events: SharedFlow<Unit> = _events.asSharedFlow()
+    val events: SharedFlow<Unit> = _events.asSharedFlow()
 
     fun scrollToTop() {
         _events.tryEmit(Unit)

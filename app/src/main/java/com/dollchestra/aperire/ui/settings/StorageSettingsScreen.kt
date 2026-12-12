@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.domain.system.AutoBackupInterval
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
@@ -476,8 +477,8 @@ private fun StorageSettingsModalHost(
                 title = stringResource(R.string.data_backup_clear_cache_title),
                 message = stringResource(R.string.data_backup_clear_cache_confirm),
                 isDestructive = false,
-                confirmText = stringResource(R.string.action_confirm),
-                dismissText = stringResource(R.string.action_cancel),
+                confirmText = stringResource(DesignSystemR.string.action_confirm),
+                dismissText = stringResource(DesignSystemR.string.action_cancel),
                 onConfirm = {
                     onDismiss()
                     onAction(StorageSettingsAction.ClearCache)
@@ -490,8 +491,8 @@ private fun StorageSettingsModalHost(
                 title = stringResource(R.string.data_backup_clear_online_cache_title),
                 message = stringResource(R.string.data_backup_clear_online_cache_confirm),
                 isDestructive = false,
-                confirmText = stringResource(R.string.action_confirm),
-                dismissText = stringResource(R.string.action_cancel),
+                confirmText = stringResource(DesignSystemR.string.action_confirm),
+                dismissText = stringResource(DesignSystemR.string.action_cancel),
                 onConfirm = {
                     onDismiss()
                     onAction(StorageSettingsAction.ClearOnlineCache)
@@ -504,8 +505,8 @@ private fun StorageSettingsModalHost(
                 title = stringResource(R.string.data_backup_clean_orphan_covers_title),
                 message = stringResource(R.string.data_backup_clean_covers_confirm),
                 isDestructive = false,
-                confirmText = stringResource(R.string.action_confirm),
-                dismissText = stringResource(R.string.action_cancel),
+                confirmText = stringResource(DesignSystemR.string.action_confirm),
+                dismissText = stringResource(DesignSystemR.string.action_cancel),
                 onConfirm = {
                     onDismiss()
                     onAction(StorageSettingsAction.CleanOrphanCovers)

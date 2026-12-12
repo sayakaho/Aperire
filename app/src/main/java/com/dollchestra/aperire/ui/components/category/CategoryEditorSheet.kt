@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.BookImportOrigin
@@ -345,7 +346,7 @@ fun CategoryEditorSheet(
                     .padding(top = 12.dp, bottom = 16.dp)
             ) {
                 TextButton(onClick = onDismissRequest) {
-                    Text(stringResource(R.string.action_cancel))
+                    Text(stringResource(DesignSystemR.string.action_cancel))
                 }
                 Button(
                     enabled = canSubmit,

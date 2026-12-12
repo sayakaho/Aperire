@@ -21,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.CloudScanDirectory
 import com.dollchestra.aperire.domain.library.FileSizeOption
@@ -58,8 +59,8 @@ val ImportSortBy.labelRes: Int
 
 val ImportSortOrder.labelRes: Int
     get() = when (this) {
-        ImportSortOrder.Ascending -> R.string.bookshelf_settings_sort_ascending
-        ImportSortOrder.Descending -> R.string.bookshelf_settings_sort_descending
+        ImportSortOrder.Ascending -> DesignSystemR.string.bookshelf_settings_sort_ascending
+        ImportSortOrder.Descending -> DesignSystemR.string.bookshelf_settings_sort_descending
     }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

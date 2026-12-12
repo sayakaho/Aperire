@@ -10,11 +10,7 @@
     <string name="nav_search">搜索</string>
 
     <!-- 通用操作 (Common Actions) -->
-    <string name="action_confirm">确定</string>
-    <string name="action_cancel">取消</string>
-    <string name="action_back">返回</string>
     <string name="action_delete">删除</string>
-    <string name="action_reset">恢复默认</string>
 
     <!-- 全局搜索 (Search) -->
     <string name="search_close">关闭搜索</string>
@@ -31,7 +27,6 @@
     <plurals name="search_results_count">
         <item quantity="other">%1$d 本结果</item>
     </plurals>
-    <string name="search_filter_all">全部</string>
     <string name="search_filter_scope">范围</string>
     <string name="search_scope_title">书名</string>
     <string name="search_scope_author">作者</string>
@@ -41,7 +36,6 @@
     <string name="search_filter_status">状态</string>
     <string name="search_filter_format">格式</string>
     <string name="search_filter_origin">来源</string>
-    <string name="search_filter_clear">清除%1$s筛选</string>
     <string name="search_filter_status_reading">在读</string>
     <string name="search_filter_status_unread">未读</string>
     <string name="search_filter_status_finished">已读完</string>
@@ -58,11 +52,6 @@
         <item quantity="other">%1$d 小时前</item>
     </plurals>
     <string name="time_yesterday">昨天</string>
-
-    <!-- 颜色选择器 (Color Picker Dialog) -->
-    <string name="color_picker_hue">色相</string>
-    <string name="color_picker_saturation">饱和度</string>
-    <string name="color_picker_brightness">亮度</string>
 
     <!-- 通知权限 (Notification Permission) -->
     <string name="notification_permission_title">开启通知</string>

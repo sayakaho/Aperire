@@ -55,6 +55,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
@@ -230,7 +231,7 @@ fun ReaderFontSettingsScreen(
             message = stringResource(R.string.reader_font_settings_delete_message, font.name),
             isDestructive = true,
             confirmText = stringResource(R.string.action_delete),
-            dismissText = stringResource(R.string.action_cancel),
+            dismissText = stringResource(DesignSystemR.string.action_cancel),
             onConfirm = {
                 viewModel.deleteCustomFont(font.id)
                 fontToDelete = null

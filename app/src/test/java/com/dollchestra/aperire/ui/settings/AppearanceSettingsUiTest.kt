@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.DarkModePreference
@@ -222,7 +223,7 @@ class AppearanceSettingsUiTest {
         composeRule.onNodeWithText(spec2021Label).performClick()
         composeRule.waitForIdle()
         composeRule.onNode(
-            hasContentDescription(context.getString(R.string.action_back)) and hasText(specTitle)
+            hasContentDescription(context.getString(DesignSystemR.string.action_back)) and hasText(specTitle)
         ).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(tonalSpotLabel).assertExists()

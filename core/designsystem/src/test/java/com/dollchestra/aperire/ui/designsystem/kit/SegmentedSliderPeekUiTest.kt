@@ -25,7 +25,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
-import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import org.junit.Assert.assertEquals

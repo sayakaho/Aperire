@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.library.BookGroup
@@ -182,8 +183,8 @@ val BookshelfSortBy.labelRes: Int
 @get:StringRes
 val BookshelfSortOrder.labelRes: Int
     get() = when (this) {
-        BookshelfSortOrder.Descending -> R.string.bookshelf_settings_sort_descending
-        BookshelfSortOrder.Ascending -> R.string.bookshelf_settings_sort_ascending
+        BookshelfSortOrder.Descending -> DesignSystemR.string.bookshelf_settings_sort_descending
+        BookshelfSortOrder.Ascending -> DesignSystemR.string.bookshelf_settings_sort_ascending
     }
 
 @get:StringRes

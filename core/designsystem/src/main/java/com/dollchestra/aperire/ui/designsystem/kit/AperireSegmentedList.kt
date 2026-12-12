@@ -101,7 +101,7 @@ private val DefaultPressedSingleSegmentShape: CornerBasedShape = RoundedCornerSh
 private val DefaultPressedTopSegmentShape: CornerBasedShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
 private val DefaultPressedBottomSegmentShape: CornerBasedShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
 private val DefaultPressedMiddleSegmentShape: CornerBasedShape = RoundedCornerShape(12.dp)
-internal val StandaloneSegmentShape: CornerBasedShape = DefaultSingleSegmentShape
+val StandaloneSegmentShape: CornerBasedShape = DefaultSingleSegmentShape
 
 object AperireListSpacing {
     val SegmentedItemGap: Dp = 2.dp
@@ -1340,7 +1340,7 @@ private fun <S> RenderAnimatedSegmentedItems(
 // region 3. 形状、按压反馈与配色
 
 @Composable
-internal fun rememberHapticLongClick(onLongClick: (() -> Unit)?): (() -> Unit)? {
+fun rememberHapticLongClick(onLongClick: (() -> Unit)?): (() -> Unit)? {
     val haptics = AperireHaptics.current
     val latest by rememberUpdatedState(onLongClick)
     val hasAction = onLongClick != null
@@ -1404,7 +1404,7 @@ internal fun rememberSegmentedPressFeedback(
 }
 
 @Composable
-internal fun currentSegmentedShapes(): ListItemShapes =
+fun currentSegmentedShapes(): ListItemShapes =
     LocalSegmentedListItemShapes.current ?: ListItemDefaults.expressiveSegmentedShapes(0, 1)
 
 @Composable
@@ -1433,30 +1433,36 @@ internal fun subtitleColor(enabled: Boolean): Color =
     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = SegmentedDisabledAlpha)
 
 @Composable
-internal fun SegmentedItemTitle(
+fun SegmentedItemTitle(
     text: String,
     enabled: Boolean,
+    modifier: Modifier = Modifier,
     fontWeight: FontWeight = FontWeight.Medium,
-    color: Color = titleColor(enabled)
+    color: Color = Color.Unspecified,
 ) {
+    val resolvedColor = if (color == Color.Unspecified) titleColor(enabled) else color
     Text(
         text = text,
+        modifier = modifier,
         style = MaterialTheme.typography.bodyLarge,
         fontWeight = fontWeight,
-        color = color
+        color = resolvedColor,
     )
 }
 
 @Composable
-internal fun SegmentedItemSubtitle(
+fun SegmentedItemSubtitle(
     text: String,
     enabled: Boolean,
-    color: Color = subtitleColor(enabled)
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
 ) {
+    val resolvedColor = if (color == Color.Unspecified) subtitleColor(enabled) else color
     Text(
         text = text,
+        modifier = modifier,
         style = MaterialTheme.typography.bodySmall,
-        color = color
+        color = resolvedColor,
     )
 }
 

@@ -19,8 +19,6 @@ import com.dollchestra.aperire.ui.designsystem.kit.AdaptiveSheetEdge
 import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
-import com.dollchestra.aperire.ui.library.resolveAdaptiveBookshelfGridColumns
-import com.dollchestra.aperire.ui.library.resolveAdaptiveBookshelfListColumns
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -45,21 +43,6 @@ class AperireAdaptiveLayoutUiTest {
         assertEquals(AperireWindowWidthClass.Medium, resolveWindowWidthClass(839.dp))
         assertEquals(AperireWindowWidthClass.Expanded, resolveWindowWidthClass(840.dp))
         assertEquals(AperireWindowWidthClass.Expanded, resolveWindowWidthClass(1280.dp))
-    }
-
-    @Test
-    fun resolveBookshelfColumns_scalesSmoothlyAcrossFormFactors() {
-        assertEquals(3, resolveAdaptiveBookshelfGridColumns(411.dp))
-        assertEquals(4, resolveAdaptiveBookshelfGridColumns(673.dp))
-        assertEquals(5, resolveAdaptiveBookshelfGridColumns(840.dp))
-        assertEquals(6, resolveAdaptiveBookshelfGridColumns(1000.dp))
-        assertEquals(7, resolveAdaptiveBookshelfGridColumns(1248.dp))
-        assertEquals(8, resolveAdaptiveBookshelfGridColumns(1400.dp))
-
-        assertEquals(1, resolveAdaptiveBookshelfListColumns(411.dp))
-        assertEquals(2, resolveAdaptiveBookshelfListColumns(673.dp))
-        assertEquals(2, resolveAdaptiveBookshelfListColumns(1000.dp))
-        assertEquals(3, resolveAdaptiveBookshelfListColumns(1248.dp))
     }
 
     @Test

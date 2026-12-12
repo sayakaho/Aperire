@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.extension.DateRangeFilterValue
 import com.dollchestra.aperire.domain.extension.FilterFieldSpec
 import com.dollchestra.aperire.domain.extension.FilterGroupSpec
@@ -610,7 +611,7 @@ private fun DiscoverFilterSubPickerPage(
             IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
                 Icon(
                     imageVector = AperireIcons.ArrowBack,
-                    contentDescription = stringResource(R.string.action_back),
+                    contentDescription = stringResource(DesignSystemR.string.action_back),
                 )
             }
             Text(
@@ -1199,12 +1200,12 @@ private fun DateRangeFilterFieldBlock(
                         pickingBoundary = null
                     },
                 ) {
-                    Text(stringResource(R.string.action_confirm))
+                    Text(stringResource(DesignSystemR.string.action_confirm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pickingBoundary = null }) {
-                    Text(stringResource(R.string.action_cancel))
+                    Text(stringResource(DesignSystemR.string.action_cancel))
                 }
             },
         ) {

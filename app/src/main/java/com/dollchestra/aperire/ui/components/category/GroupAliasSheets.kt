@@ -52,6 +52,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.GroupAliasRule
@@ -364,7 +365,7 @@ fun GroupAliasEditorSheet(
                     .padding(bottom = 16.dp)
             ) {
                 TextButton(onClick = onDismissRequest) {
-                    Text(stringResource(R.string.action_cancel))
+                    Text(stringResource(DesignSystemR.string.action_cancel))
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
@@ -498,7 +499,7 @@ fun MergeGroupsSheet(
                     .padding(top = 16.dp, bottom = 16.dp)
             ) {
                 TextButton(onClick = onDismissRequest) {
-                    Text(stringResource(R.string.action_cancel))
+                    Text(stringResource(DesignSystemR.string.action_cancel))
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(

@@ -30,11 +30,14 @@ const ICONS_PACKAGE = "com.dollchestra.aperire.ui.designsystem.icons";
 const SYMBOLS_PACKAGE = `${ICONS_PACKAGE}.symbols`;
 const ICONS_DIR = join(
   REPO_ROOT,
-  "app/src/main/java/com/dollchestra/aperire/ui/designsystem/icons",
+  "core/designsystem/src/main/java/com/dollchestra/aperire/ui/designsystem/icons",
 );
 const SYMBOLS_DIR = join(ICONS_DIR, "symbols");
 const APERIRE_ICONS_FILE = join(ICONS_DIR, "AperireIcons.kt");
-const APP_SRC_DIR = join(REPO_ROOT, "app/src");
+const SOURCE_DIRS = [
+  join(REPO_ROOT, "app/src"),
+  join(REPO_ROOT, "core/designsystem/src"),
+];
 
 function loadManifest(): IconManifest {
   return JSON.parse(readFileSync(MANIFEST_PATH, "utf8")) as IconManifest;
@@ -678,10 +681,13 @@ function checkIcons(): void {
 
   const used = new Set<string>();
   const refRegex = /\bAperireIcons\.([A-Z][A-Za-z0-9_]*)\b/g;
-  for (const file of collectKtFiles(APP_SRC_DIR)) {
-    const content = readFileSync(file, "utf8");
-    for (const match of content.matchAll(refRegex)) {
-      used.add(match[1]);
+  for (const srcDir of SOURCE_DIRS) {
+    if (!existsSync(srcDir)) continue;
+    for (const file of collectKtFiles(srcDir)) {
+      const content = readFileSync(file, "utf8");
+      for (const match of content.matchAll(refRegex)) {
+        used.add(match[1]);
+      }
     }
   }
 

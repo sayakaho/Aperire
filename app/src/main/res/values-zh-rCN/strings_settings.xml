@@ -38,14 +38,6 @@
     <string name="appearance_seed_color_custom">自定义颜色</string>
     <string name="appearance_seed_color_system_dynamic">系统动态壁纸色彩</string>
     <string name="appearance_seed_color_dialog_title">自定义主题色</string>
-    <string name="color_preset_green">森林绿</string>
-    <string name="color_preset_coral">珊瑚粉</string>
-    <string name="color_preset_pink">蔷薇红</string>
-    <string name="color_preset_purple">罗兰紫</string>
-    <string name="color_preset_cyan">青空蓝</string>
-    <string name="color_preset_amber">琥珀黄</string>
-    <string name="color_preset_blue">深海蓝</string>
-    <string name="color_preset_teal">冷杉青</string>
     <string name="appearance_color_system_title">色彩风格</string>
     <string name="appearance_palette_style">配色风格</string>
     <string name="appearance_palette_tonal_spot">Tonal Spot</string>

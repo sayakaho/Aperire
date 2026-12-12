@@ -38,14 +38,6 @@
     <string name="appearance_seed_color_custom">Custom color</string>
     <string name="appearance_seed_color_system_dynamic">System dynamic color</string>
     <string name="appearance_seed_color_dialog_title">Custom theme color</string>
-    <string name="color_preset_green">Green</string>
-    <string name="color_preset_coral">Coral</string>
-    <string name="color_preset_pink">Pink</string>
-    <string name="color_preset_purple">Purple</string>
-    <string name="color_preset_cyan">Cyan</string>
-    <string name="color_preset_amber">Amber</string>
-    <string name="color_preset_blue">Blue</string>
-    <string name="color_preset_teal">Teal</string>
     <string name="appearance_color_system_title">Color style</string>
     <string name="appearance_palette_style">Palette style</string>
     <string name="appearance_palette_tonal_spot">Tonal Spot</string>

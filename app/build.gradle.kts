@@ -419,7 +419,10 @@ tasks.register<Exec>("checkIcons") {
     inputs.files(
         fileTree(projectDir.resolve("src")) {
             include("**/*.kt")
-        }
+        },
+        fileTree(rootProject.file("core/designsystem/src")) {
+            include("**/*.kt")
+        },
     ).withPathSensitivity(PathSensitivity.RELATIVE)
     val stampFile = layout.buildDirectory.file("verification/checkIcons.stamp")
     outputs.file(stampFile)
@@ -456,12 +459,15 @@ tasks.register<Exec>("runDebug") {
 }
 
 composeCompiler {
-    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_compiler_config.conf"))
+    stabilityConfigurationFiles.add(
+        rootProject.layout.projectDirectory.file("config/compose/compose_compiler_config.conf")
+    )
 }
 
 dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:data"))
+    implementation(project(":core:designsystem"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

@@ -87,6 +87,7 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.data.repository.PreparedShareBook
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookImportOrigin
@@ -369,7 +370,7 @@ fun BookDetailContent(
             title = stringResource(R.string.book_detail_reset_confirm_title),
             message = stringResource(R.string.book_detail_reset_confirm_msg),
             isDestructive = true,
-            confirmText = stringResource(R.string.action_confirm),
+            confirmText = stringResource(DesignSystemR.string.action_confirm),
             onConfirm = {
                 onAction(BookDetailAction.ResetProgress)
                 showResetDialog = false

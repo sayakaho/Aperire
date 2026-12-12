@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.remote.GoogleAuthCancelledException
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
@@ -463,7 +464,7 @@ fun CloudDirectoryPickerSheet(
                     shape = PillShape,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(text = stringResource(R.string.action_cancel))
+                    Text(text = stringResource(DesignSystemR.string.action_cancel))
                 }
                 Button(
                     onClick = {

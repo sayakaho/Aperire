@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.system.AutoSyncInterval
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
@@ -953,8 +954,8 @@ internal fun WebDavConfigurationContent(
             title = stringResource(R.string.accounts_clear_config),
             message = stringResource(R.string.accounts_clear_config_confirm),
             isDestructive = true,
-            confirmText = stringResource(R.string.action_confirm),
-            dismissText = stringResource(R.string.action_cancel),
+            confirmText = stringResource(DesignSystemR.string.action_confirm),
+            dismissText = stringResource(DesignSystemR.string.action_cancel),
             onConfirm = {
                 showClearConfirmDialog = false
                 onClearConfig()
@@ -1150,8 +1151,8 @@ internal fun S3ConfigurationContent(
             title = stringResource(R.string.accounts_clear_config),
             message = stringResource(R.string.accounts_s3_clear_config_confirm),
             isDestructive = true,
-            confirmText = stringResource(R.string.action_confirm),
-            dismissText = stringResource(R.string.action_cancel),
+            confirmText = stringResource(DesignSystemR.string.action_confirm),
+            dismissText = stringResource(DesignSystemR.string.action_cancel),
             onConfirm = {
                 showClearConfirmDialog = false
                 onClearConfig()

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_confirm">OK</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_back">Back</string>
+    <string name="action_reset">Reset to default</string>
+
+    <string name="search_filter_all">All</string>
+    <string name="search_filter_clear">Clear %1$s</string>
+
+    <string name="bookshelf_settings_sort_order">Sort order</string>
+    <string name="bookshelf_settings_sort_descending">Descending</string>
+    <string name="bookshelf_settings_sort_ascending">Ascending</string>
+
+    <string name="color_picker_hue">Hue</string>
+    <string name="color_picker_saturation">Saturation</string>
+    <string name="color_picker_brightness">Brightness</string>
+
+    <string name="color_preset_green">Green</string>
+    <string name="color_preset_coral">Coral</string>
+    <string name="color_preset_pink">Pink</string>
+    <string name="color_preset_purple">Purple</string>
+    <string name="color_preset_cyan">Cyan</string>
+    <string name="color_preset_amber">Amber</string>
+    <string name="color_preset_blue">Blue</string>
+    <string name="color_preset_teal">Teal</string>
+</resources>

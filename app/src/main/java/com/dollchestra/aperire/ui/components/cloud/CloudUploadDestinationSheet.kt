@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.remote.GoogleAuthCancelledException
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
@@ -344,7 +345,7 @@ fun CloudUploadDestinationSheet(
                         .fillMaxWidth()
                         .padding(bottom = 8.dp)
                 ) {
-                    Text(text = stringResource(R.string.action_cancel))
+                    Text(text = stringResource(DesignSystemR.string.action_cancel))
                 }
                 return@Column
             }
@@ -614,7 +615,7 @@ fun CloudUploadDestinationSheet(
                     shape = PillShape,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(text = stringResource(R.string.action_cancel))
+                    Text(text = stringResource(DesignSystemR.string.action_cancel))
                 }
                 Button(
                     onClick = {

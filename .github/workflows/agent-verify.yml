@@ -94,13 +94,13 @@ jobs:
               if path.startswith("extensions/"):
                   extensions = True
               if path in ("scripts/icons.ts", "scripts/icons-manifest.json") or path.startswith(
-                  ("app/src/main/java/com/dollchestra/aperire/ui/designsystem/icons/", "core/designsystem/src/main/java/com/dollchestra/aperire/ui/designsystem/icons/")
+                  "core/designsystem/src/main/java/com/dollchestra/aperire/ui/designsystem/icons/"
               ):
                   icons = True
                   android = True
               if (
                   path.startswith(("app/", "core/", "feature/"))
-                  or path.startswith("config/detekt/")
+                  or path.startswith(("config/detekt/", "config/compose/"))
                   or path.startswith("gradle/")
                   or path in ("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew")
               ):
