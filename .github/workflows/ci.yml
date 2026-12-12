@@ -125,7 +125,34 @@ jobs:
           ANDROID="false"
           ANDROID_RELEASE="false"
 
-          if [ "$RUN_ALL" = "true" ]; then
+          SKIP_RELEASE_BUMP="false"
+          if [ "$EVENT_NAME" = "push" ] && [ "$RUN_ALL" = "false" ] && [ -n "$CHANGED_FILES" ]; then
+            HEAD_SUBJECT="$(git log -1 --format=%s "$HEAD_SHA" 2>/dev/null || true)"
+            if printf '%s' "$HEAD_SUBJECT" | grep -Eq '^chore\(main\): release [0-9]'; then
+              ONLY_RELEASE_FILES="true"
+              while IFS= read -r file; do
+                [ -z "$file" ] && continue
+                case "$file" in
+                  CHANGELOG.md|.release-please-manifest.json|app/build.gradle.kts) ;;
+                  *) ONLY_RELEASE_FILES="false"; break ;;
+                esac
+              done <<< "$CHANGED_FILES"
+
+              if [ "$ONLY_RELEASE_FILES" = "true" ]; then
+                NON_VERSION_DIFF="$(git diff -U0 "${BASE_SHA}..${HEAD_SHA}" -- app/build.gradle.kts \
+                  | grep -E '^[+-][^+-]' \
+                  | grep -Ev 'x-release-please-version' || true)"
+                if [ -z "$NON_VERSION_DIFF" ]; then
+                  SKIP_RELEASE_BUMP="true"
+                  echo "Release Please version-bump commit detected (${HEAD_SUBJECT}); skipping duplicate CI (verified by Release workflow)."
+                fi
+              fi
+            fi
+          fi
+
+          if [ "$SKIP_RELEASE_BUMP" = "true" ]; then
+            :
+          elif [ "$RUN_ALL" = "true" ]; then
             WEB_READER="true"
             EXTENSIONS="true"
             ANDROID="true"
@@ -183,6 +210,26 @@ jobs:
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Restore Bun install cache (read-only)
+        if: github.ref_name != github.event.repository.default_branch
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-v1-${{ runner.os }}-${{ hashFiles('web-reader/bun.lock', 'extensions/bun.lock') }}
+          restore-keys: |
+            bun-install-v1-${{ runner.os }}-
+
+      - name: Cache Bun install cache (writer)
+        if: github.ref_name == github.event.repository.default_branch
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-v1-${{ runner.os }}-${{ hashFiles('web-reader/bun.lock', 'extensions/bun.lock') }}
+          restore-keys: |
+            bun-install-v1-${{ runner.os }}-
 
       - name: Install dependencies
         working-directory: web-reader
@@ -208,6 +255,16 @@ jobs:
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Restore Bun install cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-v1-${{ runner.os }}-${{ hashFiles('web-reader/bun.lock', 'extensions/bun.lock') }}
+          restore-keys: |
+            bun-install-v1-${{ runner.os }}-
 
       - name: Install dependencies
         working-directory: extensions

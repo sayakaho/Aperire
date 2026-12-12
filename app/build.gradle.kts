@@ -280,13 +280,17 @@ val privacyLastUpdated = providers.exec {
 
 val syncLegalDocuments = tasks.register<Sync>("syncLegalDocuments") {
     val updatedDate = privacyLastUpdated.get()
+    val placeholderRegex = Regex("^<!-- LAST_UPDATED(?::\\s*([0-9-]+))? -->$")
     inputs.property("privacyLastUpdated", updatedDate)
+    outputs.cacheIf { true }
     from(rootProject.file("LICENSE"))
     from(rootProject.file("THIRD_PARTY_NOTICES.md"))
     from(rootProject.file("PRIVACY.md")) {
         filter { line ->
-            if (line == "<!-- LAST_UPDATED -->") {
-                if (updatedDate.isNotEmpty()) "*Last updated: $updatedDate*" else ""
+            val match = placeholderRegex.matchEntire(line)
+            if (match != null) {
+                val resolvedDate = updatedDate.ifEmpty { match.groupValues[1] }
+                if (resolvedDate.isNotEmpty()) "*Last updated: $resolvedDate*" else ""
             } else {
                 line
             }

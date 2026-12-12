@@ -1,6 +1,6 @@
 # Privacy Policy for Aperire
 
-<!-- LAST_UPDATED -->
+<!-- LAST_UPDATED: 2026-12-08 -->
 
 **Aperire** is an open-source, local-first Android e-book reader with optional cloud sync and an optional sandboxed extension engine. We respect your privacy and design the app so that your books, reading habits, credentials, and notes remain under your control.
 

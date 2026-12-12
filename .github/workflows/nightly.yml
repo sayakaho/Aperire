@@ -16,6 +16,11 @@ on:
         required: false
         type: boolean
         default: true
+      full_audit:
+        description: "Force full Web/Extensions/Detekt/UnitTests even if main CI already succeeded on HEAD"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,6 +40,7 @@ jobs:
       actions: read
     outputs:
       should_run: ${{ steps.check.outputs.should_run }}
+      main_ci_passed: ${{ steps.check.outputs.main_ci_passed }}
     steps:
       - name: Compare HEAD against last published nightly
         id: check
@@ -44,12 +50,27 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           FORCE: ${{ inputs.force }}
           PUBLISH: ${{ inputs.publish }}
+          FULL_AUDIT: ${{ inputs.full_audit }}
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.sha }}
         run: |
+          MAIN_CI_PASSED="false"
+          if [ "${FULL_AUDIT:-false}" != "true" ]; then
+            CI_SUCCESS_COUNT="$(gh api -X GET "repos/${REPO}/actions/workflows/ci.yml/runs" \
+              -f branch=main \
+              -f head_sha="$HEAD_SHA" \
+              -f status=success \
+              -F per_page=1 \
+              --jq '.workflow_runs | length' 2>/dev/null || echo 0)"
+            if [ "${CI_SUCCESS_COUNT:-0}" -gt 0 ]; then
+              MAIN_CI_PASSED="true"
+            fi
+          fi
+          echo "main_ci_passed=$MAIN_CI_PASSED" >> "$GITHUB_OUTPUT"
+
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "${FORCE:-true}" = "true" ]; then
             echo "should_run=true" >> "$GITHUB_OUTPUT"
-            echo "Manual trigger with force=true; proceeding with full audit."
+            echo "Manual trigger with force=true; proceeding (main_ci_passed=${MAIN_CI_PASSED})."
             exit 0
           fi
 
@@ -67,7 +88,7 @@ jobs:
             echo "Skipping nightly audit: main HEAD (${HEAD_SHA}) matches ${SOURCE_LABEL}."
           else
             echo "should_run=true" >> "$GITHUB_OUTPUT"
-            echo "New commits detected since ${SOURCE_LABEL} (${LAST_SHA:-none} -> ${HEAD_SHA})."
+            echo "New commits detected since ${SOURCE_LABEL} (${LAST_SHA:-none} -> ${HEAD_SHA}; main_ci_passed=${MAIN_CI_PASSED})."
           fi
 
   nightly:
@@ -99,6 +120,8 @@ jobs:
         id: web-icons
         continue-on-error: true
         shell: bash
+        env:
+          MAIN_CI_PASSED: ${{ needs.gate.outputs.main_ci_passed }}
         run: |
           mkdir -p "${RUNNER_TEMP}/nightly-audit"
           set -o pipefail
@@ -120,27 +143,40 @@ jobs:
 
           rc=0
           {
-            run_check "web-reader install" bun install --cwd web-reader --frozen-lockfile \
-              && run_check "web-reader typecheck" bun run --cwd web-reader typecheck \
-              && run_check "web-reader test" bun test --cwd web-reader || rc=1
+            if [ "$MAIN_CI_PASSED" = "true" ]; then
+              run_check "web-reader install" bun install --cwd web-reader --frozen-lockfile || rc=1
+              echo "- web-reader/extensions/icons checks: \`skipped (already verified by main CI on HEAD)\`" >> "$STATUS_FILE"
+            else
+              run_check "web-reader install" bun install --cwd web-reader --frozen-lockfile \
+                && run_check "web-reader typecheck" bun run --cwd web-reader typecheck \
+                && run_check "web-reader test" bun test --cwd web-reader || rc=1
 
-            run_check "extensions install" bun install --cwd extensions --frozen-lockfile \
-              && run_check "extensions typecheck" bun run --cwd extensions typecheck \
-              && run_check "extensions test" bun test --cwd extensions || rc=1
+              run_check "extensions install" bun install --cwd extensions --frozen-lockfile \
+                && run_check "extensions typecheck" bun run --cwd extensions typecheck \
+                && run_check "extensions test" bun test --cwd extensions || rc=1
 
-            run_check "icons check" bun run scripts/icons.ts check || rc=1
+              run_check "icons check" bun run scripts/icons.ts check || rc=1
+            fi
             exit "$rc"
           } 2>&1 | tee "$LOG_FILE"
 
-      - name: Run full Detekt, Unit Tests & Android Lint
+      - name: Run Android Audit (Incremental Lint or Full Suite)
         id: android-audit
         continue-on-error: true
         shell: bash
+        env:
+          MAIN_CI_PASSED: ${{ needs.gate.outputs.main_ci_passed }}
         run: |
           mkdir -p "${RUNNER_TEMP}/nightly-audit"
           set -o pipefail
-          ./gradlew detekt testDebugUnitTest lintDebug --continue --stacktrace \
-            2>&1 | tee "${RUNNER_TEMP}/nightly-audit/android-audit.log"
+          if [ "$MAIN_CI_PASSED" = "true" ]; then
+            echo "main CI already passed on HEAD; running incremental Android Lint audit only."
+            ./gradlew lintDebug --stacktrace \
+              2>&1 | tee "${RUNNER_TEMP}/nightly-audit/android-audit.log"
+          else
+            ./gradlew detekt testDebugUnitTest lintDebug --continue --stacktrace \
+              2>&1 | tee "${RUNNER_TEMP}/nightly-audit/android-audit.log"
+          fi
 
       - name: Bundle Nightly failure diagnostics
         if: steps.web-icons.outcome == 'failure' || steps.android-audit.outcome == 'failure'
@@ -463,7 +499,7 @@ jobs:
 
           KEEP_PER_PREFIX = 2
           MIN_IDLE_SECONDS = 7200
-          PREFIX_RE = re.compile(r"^(gradle-[a-z0-9-]+-v\d+)")
+          PREFIX_RE = re.compile(r"^((?:gradle|bun)-[a-z0-9-]+-v\d+)")
 
           repo = os.environ["REPO"]
           raw = subprocess.check_output(
