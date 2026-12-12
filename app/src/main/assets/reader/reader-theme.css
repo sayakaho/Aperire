@@ -287,10 +287,6 @@
         }
     }
 
-    :is(h1, h2, h3, h4, h5, h6, hr) + p {
-        text-indent: 0;
-    }
-
     /* Lists & Definition Lists */
     ul,
     ol {
@@ -679,7 +675,7 @@ body.paged-mode {
     column-width: var(--reader-viewport-width, 100vw);
     column-gap: 16px; /* Must match PAGED_COLUMN_GAP in paged-layout.ts */
     column-fill: auto;
-    will-change: transform, opacity;
+    will-change: transform;
 }
 
 .paged-mode.writing-horizontal.paged-double-column section.mr-chapter {
@@ -697,7 +693,7 @@ body.paged-mode {
     column-width: var(--reader-viewport-height, 100vh);
     column-gap: 16px; /* Must match PAGED_COLUMN_GAP in paged-layout.ts */
     column-fill: auto;
-    will-change: transform, opacity;
+    will-change: transform;
 }
 
 .paged-mode img,
@@ -998,10 +994,6 @@ body.override-layout :is(p, div):has(> a:only-child > img:only-child),
 body.override-layout .mr-image-container {
     text-indent: 0 !important;
     text-align: center !important;
-}
-
-body.override-layout :is(h1, h2, h3, h4, h5, h6, hr) + p {
-    text-indent: 0 !important;
 }
 
 body.override-layout :is(p, div)[align="center" i],

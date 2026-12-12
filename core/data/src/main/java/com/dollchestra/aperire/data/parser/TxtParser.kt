@@ -20,7 +20,6 @@ import java.nio.channels.FileChannel
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.util.UUID
-import java.util.regex.Pattern
 
 object TxtParser {
 
@@ -28,17 +27,9 @@ object TxtParser {
     private const val SNIPPET_MAX_READ_BYTES = 4096L
     private const val LINE_READER_BUFFER_SIZE = 64 * 1024
     private const val INITIAL_LINE_BYTES_CAPACITY = 512
-    private const val MAX_TITLE_LENGTH = 50
-    private const val MAX_TITLE_UTF8_BYTES = MAX_TITLE_LENGTH * 4 + 32
     private const val UTF8_BOM = "\uFEFF"
 
     private val CHARSET_GB18030: Charset by lazy { Charset.forName("GB18030") }
-
-    private val CHAPTER_PATTERNS = arrayOf(
-        Pattern.compile("""^\s*(第[0-9零一二两三四五六七八九十百千万]+[章节回卷折篇集幕部].{0,40})\s*$"""),
-        Pattern.compile("""^\s*(Chapter\s+[0-9]+.{0,40})\s*$""", Pattern.CASE_INSENSITIVE),
-        Pattern.compile("""^\s*(楔子|序章|尾声|番外|后记|前言|引子)\s*$""")
-    )
 
     fun parseBook(file: File, fallbackTitle: String): ParsedBook =
         FileInputStream(file).use { stream ->
@@ -69,7 +60,7 @@ object TxtParser {
         chapter: Chapter
     ): String {
         val rawText = readChannelText(channel, charsetName, chapter.startByteOffset, chapter.byteLength)
-        return parseContentToHtml(rawText, chapter.index)
+        return parseContentToHtml(rawText, chapter.index, chapter.title)
     }
 
     fun loadChapterBundleJson(
@@ -93,7 +84,7 @@ object TxtParser {
         val targetSize = minOf(SNIPPET_MAX_READ_BYTES, chapter.byteLength)
         if (targetSize <= 0L || maxLength <= 0) return ""
         val rawText = readChannelText(channel, charsetName, chapter.startByteOffset, targetSize)
-        return extractSnippet(rawText, maxLength)
+        return extractSnippet(rawText, maxLength, chapter.title)
     }
 
     fun extractChapterBlocks(
@@ -131,7 +122,11 @@ object TxtParser {
     internal fun escapeHtml(text: String): String =
         buildString(text.length) { appendEscapedHtml(this, text) }
 
-    internal fun parseContentToHtml(rawContent: String, chapterIndex: Int): String {
+    internal fun parseContentToHtml(
+        rawContent: String,
+        chapterIndex: Int,
+        expectedTitle: String? = null,
+    ): String {
         val content = rawContent.removePrefix(UTF8_BOM)
         return buildString((content.length + 64).coerceAtLeast(128)) {
             append("<section class=\"mr-chapter\" id=\"chapter-")
@@ -143,7 +138,11 @@ object TxtParser {
             for (rawLine in content.lineSequence()) {
                 val line = rawLine.trim()
                 if (line.isEmpty()) continue
-                val matchedTitle = if (isFirstNonBlank) matchChapterTitle(line) else null
+                val matchedTitle = if (isFirstNonBlank) {
+                    TxtChapterSplitter.resolveHeadingForFirstLine(line, expectedTitle)
+                } else {
+                    null
+                }
                 if (matchedTitle != null) {
                     append("<h2>")
                     appendEscapedHtml(this, matchedTitle)
@@ -170,52 +169,38 @@ object TxtParser {
         return if (isValidUtf8(sampleBytes, 0, validUtf8Len)) Charsets.UTF_8 else CHARSET_GB18030
     }
 
-    internal fun matchChapterTitle(line: String): String? {
-        val trimmed = line.trim()
-        if (trimmed.isEmpty() || trimmed.length > MAX_TITLE_LENGTH) return null
-        if (!isPossibleChapterStart(trimmed[0])) return null
-        for (pattern in CHAPTER_PATTERNS) {
-            val matcher = pattern.matcher(trimmed)
-            if (matcher.matches()) {
-                return matcher.group(1)?.trim()
-            }
-        }
-        return null
-    }
+    internal fun matchChapterTitle(line: String): String? =
+        TxtChapterSplitter.matchPrimaryTitle(line)
 
     data class TxtChaptersResult(
         val chapters: List<Chapter>,
         val wordCount: Long
     )
 
-    private enum class ChapterScanState {
-        SeekingFirstContent,
-        InPrologue,
-        InChapter
-    }
-
     internal fun extractChaptersWithCount(
         inputStream: InputStream,
         charset: Charset
     ): TxtChaptersResult {
-        val chapters = ArrayList<Chapter>()
         val lineReader = ByteLineReader(inputStream, charset)
         val isUtf8 = charset == Charsets.UTF_8
 
-        var state = ChapterScanState.SeekingFirstContent
-        var currentTitle = "序言"
-        var currentStartOffset = 0L
-        var currentBytes = 0L
-        var currentChapterWords = 0L
+        val primaryCandidates = ArrayList<TxtChapterSplitter.CandidateMatch>()
+        val fallbackCandidates = ArrayList<TxtChapterSplitter.CandidateMatch>()
+        val checkpoints = TxtChapterSplitter.BoundaryCheckpoints()
+
         var totalBytesRead = 0L
-        var chapterIndex = 0
         var totalWordCount = 0L
+        var lastCheckpointOffset = 0L
+        var prevLineBlank = true
+        var firstContentOffset = -1L
 
         while (lineReader.readNextLine()) {
+            val lineStartOffset = totalBytesRead
+            val lineWordsBefore = totalWordCount
             val lineBytes = lineReader.lastLineByteCount
             val lineWords: Long
             val isBlankLine: Boolean
-            val matchedTitle: String?
+            val candidateLine: String?
 
             if (isUtf8) {
                 val slice = lineReader.currentBytes
@@ -225,11 +210,12 @@ object TxtParser {
                 val firstNonBlank = findFirstNonBlankUtf8Offset(slice, sliceOffset, sliceOffset + sliceLen)
                 isBlankLine = firstNonBlank < 0
                 val remainingLen = if (isBlankLine) 0 else (sliceOffset + sliceLen - firstNonBlank)
-                matchedTitle = if (!isBlankLine &&
-                    remainingLen <= MAX_TITLE_UTF8_BYTES &&
-                    isPossibleUtf8ChapterStart(slice, firstNonBlank, sliceOffset + sliceLen)
+                val fitsTitleBudget = !isBlankLine && remainingLen <= TxtChapterSplitter.MAX_TITLE_UTF8_BYTES
+                candidateLine = if (
+                    fitsTitleBudget &&
+                    TxtChapterSplitter.isPossibleUtf8ChapterStart(slice, firstNonBlank, sliceOffset + sliceLen)
                 ) {
-                    matchChapterTitle(String(slice, firstNonBlank, remainingLen, Charsets.UTF_8))
+                    String(slice, firstNonBlank, remainingLen, Charsets.UTF_8).trim()
                 } else {
                     null
                 }
@@ -239,11 +225,11 @@ object TxtParser {
                 lineWords = WordCounter.countWords(chars, 0, charLen)
                 val firstNonWs = findFirstNonWhitespace(chars, charLen)
                 isBlankLine = firstNonWs < 0
-                matchedTitle = if (!isBlankLine && isPossibleChapterStart(chars[firstNonWs])) {
+                candidateLine = if (!isBlankLine && TxtChapterSplitter.isPossibleChapterStart(chars[firstNonWs])) {
                     val lastNonWs = findLastNonWhitespace(chars, firstNonWs, charLen)
                     val trimmedLen = lastNonWs - firstNonWs + 1
-                    if (trimmedLen <= MAX_TITLE_LENGTH) {
-                        matchChapterTitle(String(chars, firstNonWs, trimmedLen))
+                    if (trimmedLen <= TxtChapterSplitter.MAX_TITLE_LENGTH) {
+                        String(chars, firstNonWs, trimmedLen)
                     } else {
                         null
                     }
@@ -252,66 +238,72 @@ object TxtParser {
                 }
             }
 
-            totalWordCount += lineWords
+            if (!isBlankLine && firstContentOffset < 0L) {
+                firstContentOffset = lineStartOffset
+            }
 
-            when (state) {
-                ChapterScanState.SeekingFirstContent -> {
-                    if (matchedTitle != null) {
-                        currentTitle = matchedTitle
-                        currentStartOffset = 0L
-                        currentBytes = totalBytesRead + lineBytes
-                        currentChapterWords = lineWords
-                        state = ChapterScanState.InChapter
-                    } else if (!isBlankLine) {
-                        currentStartOffset = 0L
-                        currentBytes = totalBytesRead + lineBytes
-                        currentChapterWords = lineWords
-                        state = ChapterScanState.InPrologue
-                    }
-                }
-                ChapterScanState.InPrologue, ChapterScanState.InChapter -> {
-                    if (matchedTitle != null) {
-                        val chIndex = chapterIndex++
-                        chapters.add(
-                            Chapter(
-                                bookId = 0L,
-                                index = chIndex,
-                                title = currentTitle,
-                                startByteOffset = currentStartOffset,
-                                byteLength = currentBytes,
-                                resourcePath = "chapter_${chIndex}.html",
-                                charCount = currentChapterWords
-                            )
-                        )
-                        currentTitle = matchedTitle
-                        currentStartOffset = totalBytesRead
-                        currentBytes = lineBytes
-                        currentChapterWords = lineWords
-                        state = ChapterScanState.InChapter
-                    } else {
-                        currentBytes += lineBytes
-                        currentChapterWords += lineWords
-                    }
-                }
+            if (candidateLine != null && candidateLine.length <= TxtChapterSplitter.MAX_TITLE_LENGTH) {
+                recordCandidate(
+                    candidateLine = candidateLine,
+                    lineStartOffset = lineStartOffset,
+                    lineWordsBefore = lineWordsBefore,
+                    prevLineBlank = prevLineBlank,
+                    primaryOut = primaryCandidates,
+                    fallbackOut = fallbackCandidates,
+                )
             }
 
             totalBytesRead += lineBytes
+            totalWordCount += lineWords
+            prevLineBlank = isBlankLine
+
+            if (totalBytesRead - lastCheckpointOffset >= TxtChapterSplitter.CHECKPOINT_INTERVAL_BYTES) {
+                checkpoints.record(totalBytesRead, totalWordCount)
+                lastCheckpointOffset = totalBytesRead
+            }
         }
 
-        val finalIndex = if (state == ChapterScanState.SeekingFirstContent) 0 else chapterIndex
-        chapters.add(
-            Chapter(
-                bookId = 0L,
-                index = finalIndex,
-                title = currentTitle,
-                startByteOffset = if (state == ChapterScanState.SeekingFirstContent) 0L else currentStartOffset,
-                byteLength = if (state == ChapterScanState.SeekingFirstContent) totalBytesRead else currentBytes,
-                resourcePath = "chapter_${finalIndex}.html",
-                charCount = if (state == ChapterScanState.SeekingFirstContent) totalWordCount else currentChapterWords
-            )
+        val finalChapters = TxtChapterSplitter.buildChapters(
+            primaryRaw = primaryCandidates,
+            fallbackRaw = fallbackCandidates,
+            firstContentOffset = firstContentOffset,
+            totalBytes = totalBytesRead,
+            totalWords = totalWordCount,
+            checkpoints = checkpoints,
         )
 
-        return TxtChaptersResult(chapters, totalWordCount)
+        return TxtChaptersResult(finalChapters, totalWordCount)
+    }
+
+    private fun recordCandidate(
+        candidateLine: String,
+        lineStartOffset: Long,
+        lineWordsBefore: Long,
+        prevLineBlank: Boolean,
+        primaryOut: MutableList<TxtChapterSplitter.CandidateMatch>,
+        fallbackOut: MutableList<TxtChapterSplitter.CandidateMatch>,
+    ) {
+        val primary = TxtChapterSplitter.classifyPrimaryCandidate(candidateLine)
+        if (primary != null) {
+            primaryOut.add(
+                primary.copy(
+                    byteOffset = lineStartOffset,
+                    cumWordsBefore = lineWordsBefore,
+                    prevLineBlank = prevLineBlank,
+                )
+            )
+            return
+        }
+        val tier2 = TxtChapterSplitter.classifyTier2Candidate(candidateLine, prevLineBlank)
+        if (tier2 != null) {
+            fallbackOut.add(
+                tier2.copy(
+                    byteOffset = lineStartOffset,
+                    cumWordsBefore = lineWordsBefore,
+                    prevLineBlank = prevLineBlank,
+                )
+            )
+        }
     }
 
     private fun parseBookFromStream(
@@ -385,13 +377,13 @@ object TxtParser {
         return blocks
     }
 
-    private fun extractSnippet(rawContent: String, maxLength: Int): String {
+    private fun extractSnippet(rawContent: String, maxLength: Int, expectedTitle: String? = null): String {
         val content = rawContent.removePrefix(UTF8_BOM)
         var isFirstNonBlank = true
         for (rawLine in content.lineSequence()) {
             val line = rawLine.trim()
             if (line.isEmpty()) continue
-            if (isFirstNonBlank && matchChapterTitle(line) != null) {
+            if (isFirstNonBlank && TxtChapterSplitter.resolveHeadingForFirstLine(line, expectedTitle) != null) {
                 isFirstNonBlank = false
                 continue
             }
@@ -421,11 +413,6 @@ object TxtParser {
         if (lastAppend < len) sb.append(text, lastAppend, len)
     }
 
-    private fun isPossibleChapterStart(c: Char): Boolean = when (c) {
-        '第', 'C', 'c', '楔', '序', '尾', '番', '后', '前', '引' -> true
-        else -> false
-    }
-
     /** 跳过前导 ASCII 空白、全角空格 U+3000 与 UTF-8 BOM，返回首个有效字节偏移；全空返回 -1。 */
     private fun findFirstNonBlankUtf8Offset(bytes: ByteArray, offset: Int, end: Int): Int {
         var i = offset
@@ -443,25 +430,6 @@ object TxtParser {
             }
         }
         return -1
-    }
-
-    /** UTF-8 字节级首字预检：O(1) 拦截 99.5%+ 非章节标题短行，免去 String 解码与正则匹配。 */
-    private fun isPossibleUtf8ChapterStart(bytes: ByteArray, offset: Int, end: Int): Boolean {
-        val b0 = bytes[offset].toInt() and 0xFF
-        if (b0 == 'C'.code || b0 == 'c'.code) return true
-        if (offset + 2 >= end) return false
-        val seq = (b0 shl 16) or ((bytes[offset + 1].toInt() and 0xFF) shl 8) or (bytes[offset + 2].toInt() and 0xFF)
-        return when (seq) {
-            0xE7ACAC, // 第
-            0xE795AA, // 番
-            0xE5BA8F, // 序
-            0xE5B0BE, // 尾
-            0xE5908E, // 后
-            0xE5898D, // 前
-            0xE5BC95, // 引
-            0xE6A594 -> true // 楔
-            else -> false
-        }
     }
 
     private fun findFirstNonWhitespace(chars: CharArray, length: Int): Int {

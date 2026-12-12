@@ -207,4 +207,137 @@ class TxtParserTest {
         // UTF-16 surrogate U+D800 encoded in UTF-8 (0xED 0xA0 0x80)
         assertTrue(!isValidUtf8(byteArrayOf(0xED.toByte(), 0xA0.toByte(), 0x80.toByte())))
     }
+
+    @Test
+    fun testMatchChapterTitleSpacedDecorativeAndSpecialVariants() {
+        assertEquals("第 1 章", TxtParser.matchChapterTitle("第 1 章"))
+        assertEquals("第 134 章", TxtParser.matchChapterTitle("  第 134 章  "))
+        assertEquals("第 一 章 初遇", TxtParser.matchChapterTitle("第 一 章 初遇"))
+        assertEquals("第１２话 决胜", TxtParser.matchChapterTitle("第１２话 决胜"))
+        assertEquals("☆、第1章 启程", TxtParser.matchChapterTitle("☆、第1章 启程"))
+        assertEquals("【第二章】重逢", TxtParser.matchChapterTitle("【第二章】重逢"))
+        assertEquals("番外一 婚后日常", TxtParser.matchChapterTitle("番外一 婚后日常"))
+        assertEquals("番外 2：甜饼", TxtParser.matchChapterTitle("番外 2：甜饼"))
+        assertEquals("Chapter IV: Finale", TxtParser.matchChapterTitle("Chapter IV: Finale"))
+        assertEquals("Prologue", TxtParser.matchChapterTitle("Prologue"))
+
+        // Prose sentences must NOT be falsely classified as headings.
+        assertNull(TxtParser.matchChapterTitle("第四局比赛结束的那一瞬间，他转身离开了赛场。"))
+        assertNull(TxtParser.matchChapterTitle("第一章里他曾经说过这样一句话。"))
+        assertNull(TxtParser.matchChapterTitle("第一百回他终于明白了真相。"))
+        assertNull(TxtParser.matchChapterTitle("序言里写满了作者的感慨。"))
+    }
+
+    @Test
+    fun testExtractSpacedChaptersIgnoresAuthorNumberedNotes() {
+        val text = buildString {
+            appendLine("文案：电竞小说")
+            appendLine("第 1 章")
+            appendLine("正文第一段内容。")
+            appendLine("1.作者普通玩家，操作都是yy。")
+            appendLine("2.角色言论与作者无关。")
+            appendLine("第 2 章")
+            appendLine("1.5秒，在三人包夹下他反杀了对手。")
+            appendLine("第 3 章")
+            appendLine("番外一 婚后日常")
+            appendLine("番外正文。")
+        }
+
+        val chapters = TxtParser.extractChaptersWithCount(
+            ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)),
+            Charsets.UTF_8,
+        ).chapters
+
+        assertEquals(5, chapters.size)
+        assertEquals(listOf("序言", "第 1 章", "第 2 章", "第 3 章", "番外一 婚后日常"), chapters.map { it.title })
+    }
+
+    @Test
+    fun testEmbeddedTocBlockIsNotSplitIntoEmptyStubChapters() {
+        val bodyParagraph = "这是一段足够长的正常小说正文内容，用来确保真实章节之间拥有合理的字节间距。".repeat(20)
+        val text = buildString {
+            appendLine("目录")
+            for (i in 1..6) appendLine("第 $i 章 标题$i")
+            appendLine()
+            for (i in 1..6) {
+                appendLine("第 $i 章 标题$i")
+                appendLine(bodyParagraph)
+            }
+        }
+
+        val chapters = TxtParser.extractChaptersWithCount(
+            ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)),
+            Charsets.UTF_8,
+        ).chapters
+
+        assertEquals(7, chapters.size)
+        assertEquals("序言", chapters[0].title)
+        assertEquals("第 1 章 标题1", chapters[1].title)
+        assertEquals("第 6 章 标题6", chapters[6].title)
+    }
+
+    @Test
+    fun testTier2NumericFallbackWinsWhenNoPrimaryHeadings() {
+        val body = "这是没有带第字章节标题的小说正文段落，测试二级数字编号竞选机制。".repeat(25)
+        val text = buildString {
+            appendLine("简介部分")
+            for (i in 1..5) {
+                appendLine()
+                appendLine("$i. 章节标题$i")
+                appendLine(body)
+            }
+        }
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        val chapters = TxtParser.extractChaptersWithCount(ByteArrayInputStream(bytes), Charsets.UTF_8).chapters
+
+        assertEquals(6, chapters.size)
+        assertEquals("序言", chapters[0].title)
+        assertEquals("1. 章节标题1", chapters[1].title)
+        assertEquals("5. 章节标题5", chapters[5].title)
+
+        val tmp = File.createTempFile("txt_tier2_", ".txt").apply {
+            writeBytes(bytes)
+            deleteOnExit()
+        }
+        val ch1Html = FileInputStream(tmp).channel.use { ch ->
+            TxtParser.loadChapterHtml(ch, "UTF-8", chapters[1])
+        }
+        assertTrue(ch1Html.contains("<h2>1. 章节标题1</h2>"))
+    }
+
+    @Test
+    fun testOversizedChapterWithoutHeadingsAutoSplitsAtParagraphBoundaries() {
+        val line = "这是一段没有任何章节标题的超长小说正文，用来验证单章超过上限时按段落边界安全自动切片。\n"
+        val text = buildString {
+            repeat(1_800) { append(line) }
+        }
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        assertTrue("Expected > 128KB payload, got ${bytes.size}", bytes.size > 128 * 1024)
+
+        val result = TxtParser.extractChaptersWithCount(ByteArrayInputStream(bytes), Charsets.UTF_8)
+        val chapters = result.chapters
+
+        assertTrue("Expected auto-chunking into >= 3 sections, got ${chapters.size}", chapters.size >= 3)
+        assertEquals("第 1 节", chapters[0].title)
+        assertEquals("第 2 节", chapters[1].title)
+        assertEquals(bytes.size.toLong(), chapters.sumOf { it.byteLength })
+        assertEquals(result.wordCount, chapters.sumOf { it.charCount })
+        assertTrue(chapters.all { it.byteLength <= 128 * 1024L })
+
+        // Verify byte ranges reconstruct exact UTF-8 lines with zero truncation and render as <p>.
+        val reconstructed = buildString {
+            for (ch in chapters) {
+                val slice = bytes.sliceArray(ch.startByteOffset.toInt() until (ch.startByteOffset + ch.byteLength).toInt())
+                append(String(slice, Charsets.UTF_8))
+            }
+        }
+        assertEquals(text, reconstructed)
+
+        val firstSlice = String(
+            bytes.sliceArray(0 until chapters[0].byteLength.toInt()),
+            Charsets.UTF_8,
+        )
+        val html = TxtParser.parseContentToHtml(firstSlice, 0, chapters[0].title)
+        assertTrue(!html.contains("<h2>"))
+    }
 }

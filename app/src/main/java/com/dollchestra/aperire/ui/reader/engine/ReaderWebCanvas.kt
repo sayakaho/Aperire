@@ -52,6 +52,7 @@ import com.dollchestra.aperire.ui.reader.ReaderVolumeKeyEffect
 import kotlinx.coroutines.delay
 
 private const val CHROME_EXIT_SNAPSHOT_SETTLE_MS = 380L
+private const val LOCAL_INITIAL_PAINT_TIMEOUT_MS = 6_000L
 
 private class AcquiredWebViewHolder(var value: AcquiredReaderWebView? = null)
 
@@ -264,9 +265,25 @@ fun ReaderWebCanvas(
     val isSelectionActive by controller.selectionActive.collectAsState()
     val visualStyleSignature by controller.visualStyleSignature.collectAsState()
     val isBookPainted = paintedBookUuid == book.bookUuid
+    val isOnlineStreamingBook = !book.hasLocalSource && book.isOnlineStreamable
     val latestOnEngineReady by rememberUpdatedState(onEngineReady)
     LaunchedEffect(isBookPainted) {
         if (isBookPainted) latestOnEngineReady()
+    }
+    LaunchedEffect(webViewRecreateEpoch, book.bookUuid, isBookPainted, isCover, isOnlineStreamingBook) {
+        val needsLocalPaintWatchdog = !isBookPainted && !isCover && !isOnlineStreamingBook
+        if (!needsLocalPaintWatchdog || webViewRecreateEpoch > 0) return@LaunchedEffect
+        delay(LOCAL_INITIAL_PAINT_TIMEOUT_MS)
+        if (!renderProcessCrashed && controller.paintedBookUuid.value != book.bookUuid) {
+            AppLog.w(
+                "ReaderWebCanvas",
+                "Local book initial paint timed out after ${LOCAL_INITIAL_PAINT_TIMEOUT_MS}ms; recreating WebView",
+            )
+            renderProcessCrashed = true
+            controller.bridgeHandler.deactivate()
+            controller.recoverFromFailure(forceReload = true)
+            webViewRecreateEpoch++
+        }
     }
 
     val canPullPrevBook = settings.pullToSwitchBook && state.prevBook != null
@@ -510,6 +527,9 @@ fun ReaderWebCanvas(
                 onRelease = { webView ->
                     pageTurnController.cancelAndClear()
                     val shellReadyNow = controller.isReady
+                    val paintedBeforeRelease = controller.paintedBookUuid.value != null
+                    val wasCoverOnlySession = latestStateRef.value.uiState.isCurrentChapterCover
+                    val healthyForPool = shellReadyNow && (paintedBeforeRelease || wasCoverOnlySession)
                     val appliedStyleSnapshot = controller.exportAppliedStyleSnapshot()
                     controller.bridgeHandler.deactivate()
                     controller.detachWebView()
@@ -518,7 +538,7 @@ fun ReaderWebCanvas(
                         activeWebViewHolder.value = null
                         ReaderEngineWarmup.releaseWebView(
                             acquired = acquired,
-                            crashed = renderProcessCrashed,
+                            crashed = renderProcessCrashed || !healthyForPool,
                             shellReadyNow = shellReadyNow,
                             appliedStyleSnapshot = appliedStyleSnapshot,
                         )
