@@ -15,6 +15,11 @@ on:
         required: false
         type: boolean
         default: true
+      notify_telegram:
+        description: "Post release announcement to Telegram Release topic (disable when re-running an older tag)"
+        required: false
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       tag:
@@ -38,6 +43,8 @@ on:
       SIGNING_KEY_PASSWORD:
         required: true
       RELEASE_CDN_SYNC_SECRET:
+        required: false
+      TELEGRAM_BOT_TOKEN:
         required: false
 
 permissions:
@@ -327,3 +334,20 @@ jobs:
             -H "X-Sync-Signature: sha256=${SIGNATURE}" \
             -H "Content-Type: application/json" \
             -d "$BODY"
+
+      - name: Notify Telegram Release topic
+        if: github.event_name != 'workflow_dispatch' || inputs.notify_telegram
+        continue-on-error: true
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: "-1005725702136"
+          TELEGRAM_THREAD_ID: "70"
+          REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.resolve-metadata.outputs.tag }}
+          VERSION: ${{ needs.resolve-metadata.outputs.name }}
+          IS_PRERELEASE: ${{ needs.resolve-metadata.outputs.prerelease }}
+          APK_NAME: ${{ needs.build-apk.outputs.apk_name }}
+          APK_SIZE: ${{ needs.build-apk.outputs.apk_size }}
+          RELEASE_NOTES_PATH: ${{ steps.notes.outputs.body_path }}
+        run: python3 scripts/ci-release-tools.py notify-telegram

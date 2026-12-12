@@ -6,12 +6,16 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import html
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -418,6 +422,165 @@ def cmd_prune_caches(args: argparse.Namespace) -> None:
     print(f"Pruned {deleted} superseded main caches ({reclaimed / 1048576:.1f} MB reclaimed).")
 
 
+def format_markdown_for_telegram_html(markdown: str, max_chars: int = 3300) -> str:
+    """Convert standard GitHub release-please markdown into compact Telegram HTML."""
+    lines_out: list[str] = []
+    commit_link_re = re.compile(r"\s*\(\[([0-9a-f]{7,40})\]\(https://github\.com/[^)]+/commit/[^)]+\)\)")
+    md_link_re = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
+    inline_code_re = re.compile(r"`([^`]+)`")
+    bold_re = re.compile(r"\*\*([^*]+)\*\*")
+
+    def format_inline(raw: str) -> str:
+        cleaned = commit_link_re.sub("", raw).strip()
+        placeholders: list[str] = []
+
+        def stash(rendered: str) -> str:
+            idx = len(placeholders)
+            placeholders.append(rendered)
+            return f"\x00PH{idx}\x00"
+
+        def repl_code(m: re.Match[str]) -> str:
+            return stash(f"<code>{html.escape(m.group(1))}</code>")
+
+        def repl_link(m: re.Match[str]) -> str:
+            label = html.escape(m.group(1))
+            href = html.escape(m.group(2), quote=True)
+            return stash(f'<a href="{href}">{label}</a>')
+
+        tmp = inline_code_re.sub(repl_code, cleaned)
+        tmp = md_link_re.sub(repl_link, tmp)
+        tmp = html.escape(tmp)
+        tmp = bold_re.sub(r"<b>\1</b>", tmp)
+        for idx, rendered in enumerate(placeholders):
+            tmp = tmp.replace(f"\x00PH{idx}\x00", rendered)
+        return tmp
+
+    for raw_line in markdown.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            if lines_out and lines_out[-1] != "":
+                lines_out.append("")
+            continue
+        if stripped.startswith("#"):
+            heading = stripped.lstrip("#").strip()
+            if heading:
+                if lines_out and lines_out[-1] != "":
+                    lines_out.append("")
+                lines_out.append(f"<b>{format_inline(heading)}</b>")
+            continue
+        if stripped.startswith(("- ", "* ")):
+            lines_out.append(f"• {format_inline(stripped[2:])}")
+            continue
+        lines_out.append(format_inline(stripped))
+
+    body = "\n".join(lines_out).strip()
+    if len(body) <= max_chars:
+        return body
+    truncated = body[:max_chars].rsplit("\n", 1)[0].rstrip()
+    return f"{truncated}\n\n<i>… Full changelog on GitHub Release.</i>"
+
+
+def cmd_notify_telegram(args: argparse.Namespace) -> None:
+    bot_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    thread_id = os.environ.get("TELEGRAM_THREAD_ID", "").strip()
+
+    if not args.dry_run and (not bot_token or not chat_id):
+        print("::warning::TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not configured; skipping Telegram notification.")
+        return
+
+    repo = os.environ["REPO"]
+    release_tag = os.environ["RELEASE_TAG"]
+    version = os.environ["VERSION"]
+    is_prerelease = os.environ.get("IS_PRERELEASE") == "true"
+    apk_name = os.environ["APK_NAME"]
+    apk_size = os.environ["APK_SIZE"]
+    notes_path = Path(os.environ.get("RELEASE_NOTES_PATH", "release-dist/RELEASE_NOTES.md"))
+
+    raw_body = ""
+    if notes_path.is_file():
+        full_notes = notes_path.read_text(encoding="utf-8")
+        marker_idx = full_notes.find(FOOTER_MARKER)
+        raw_body = (full_notes[:marker_idx] if marker_idx != -1 else full_notes).strip()
+    if not raw_body:
+        raw_body = extract_changelog_section(version)
+
+    release_url = f"https://github.com/{repo}/releases/tag/{release_tag}"
+    gh_apk_url = f"https://github.com/{repo}/releases/download/{release_tag}/{apk_name}"
+    title = (
+        f"🧪 <b>Aperire {html.escape(release_tag)} (Pre-release)</b>"
+        if is_prerelease
+        else f"🎉 <b>Aperire {html.escape(release_tag)}</b>"
+    )
+    meta = f"<code>{html.escape(apk_name)}</code> · <code>{html.escape(apk_size)}</code> · Android 12+"
+    formatted_body = format_markdown_for_telegram_html(raw_body) if raw_body else ""
+
+    parts = [title, meta]
+    if formatted_body:
+        parts.extend(["", formatted_body])
+    text = "\n".join(parts)
+
+    if is_prerelease:
+        keyboard = [
+            [
+                {"text": "⬇️ Download APK", "url": gh_apk_url},
+                {"text": "📋 GitHub Release", "url": release_url},
+            ]
+        ]
+    else:
+        keyboard = [
+            [
+                {"text": "⬇️ Download APK", "url": "https://dl.aperire.dollchestra.com/latest"},
+                {"text": "📋 GitHub Release", "url": release_url},
+            ],
+            [
+                {"text": "🔐 SHA-256", "url": "https://dl.aperire.dollchestra.com/latest/sha256"},
+            ],
+        ]
+
+    payload: dict[str, object] = {
+        "chat_id": int(chat_id) if re.fullmatch(r"-?\d+", chat_id) else chat_id,
+        "text": text,
+        "parse_mode": "HTML",
+        "link_preview_options": {"is_disabled": True},
+        "reply_markup": {"inline_keyboard": keyboard},
+    }
+    if thread_id:
+        payload["message_thread_id"] = int(thread_id)
+
+    if args.dry_run:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return
+
+    endpoint = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    body_bytes = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        endpoint,
+        data=body_bytes,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    last_err = ""
+    for attempt in range(1, 4):
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                resp_data = json.loads(resp.read().decode("utf-8"))
+                if resp_data.get("ok"):
+                    msg_id = resp_data.get("result", {}).get("message_id")
+                    print(f"Sent Telegram release notification (message_id={msg_id}).")
+                    return
+                last_err = f"Telegram API returned ok=false: {resp_data.get('description', 'unknown error')}"
+        except urllib.error.HTTPError as err:
+            err_body = err.read().decode("utf-8", errors="replace")
+            last_err = f"HTTP {err.code}: {err_body}"
+        except urllib.error.URLError as err:
+            last_err = f"Network error: {err.reason}"
+        if attempt < 3:
+            time.sleep(3 * attempt)
+    raise RuntimeError(f"Failed to send Telegram release notification: {last_err}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Shared CI/CD release helper")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -451,6 +614,10 @@ def main() -> int:
     sub.add_parser("render-release-notes").set_defaults(func=cmd_render_release_notes)
     sub.add_parser("render-personal-notes").set_defaults(func=cmd_render_personal_notes)
     sub.add_parser("render-nightly-notes").set_defaults(func=cmd_render_nightly_notes)
+
+    p_tg = sub.add_parser("notify-telegram")
+    p_tg.add_argument("--dry-run", action="store_true")
+    p_tg.set_defaults(func=cmd_notify_telegram)
 
     p_prune = sub.add_parser("prune-caches")
     p_prune.add_argument("--keep-per-prefix", type=int, default=2)

@@ -57,6 +57,7 @@ jobs:
       SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
       SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
       RELEASE_CDN_SYNC_SECRET: ${{ secrets.RELEASE_CDN_SYNC_SECRET }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
 
   publish-personal-apk:
     needs: release-please
