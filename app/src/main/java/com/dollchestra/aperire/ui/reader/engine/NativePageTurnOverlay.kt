@@ -53,12 +53,18 @@ internal fun NativePageTurnOverlay(
     }
 
     if (transition == null || transition.bitmap.isRecycled) {
-        curlRenderer?.releaseBitmapRef()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            curlRenderer?.releaseBitmapRef()
+        }
         return
     }
 
     DisposableEffect(curlRenderer) {
-        onDispose { curlRenderer?.releaseBitmapRef() }
+        onDispose {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                curlRenderer?.releaseBitmapRef()
+            }
+        }
     }
 
     val bitmap = transition.bitmap
