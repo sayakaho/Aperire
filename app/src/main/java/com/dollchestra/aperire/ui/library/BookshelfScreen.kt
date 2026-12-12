@@ -1046,6 +1046,7 @@ fun BookshelfContent(
                 settings.showImportOriginBadge,
                 settings.gridTitleDisplay,
                 settings.listDensity,
+                settings.listStyle,
             ) {
                 BookCardStyle(
                     skeuomorphicCover = settings.skeuomorphicCover,
@@ -1054,6 +1055,7 @@ fun BookshelfContent(
                     showImportOriginBadge = settings.showImportOriginBadge,
                     gridTitleDisplay = settings.gridTitleDisplay,
                     listDensity = settings.listDensity,
+                    listStyle = settings.listStyle,
                 )
             }
 

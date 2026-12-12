@@ -14,6 +14,7 @@ import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfListDensity
 import com.dollchestra.aperire.domain.library.BookshelfListProgressStyle
+import com.dollchestra.aperire.domain.library.BookshelfListStyle
 import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.BookshelfSearchScope
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
@@ -111,6 +112,13 @@ val BookshelfListDensity.labelRes: Int
     get() = when (this) {
         BookshelfListDensity.Standard -> R.string.bookshelf_settings_list_density_standard
         BookshelfListDensity.Compact -> R.string.bookshelf_settings_list_density_compact
+    }
+
+@get:StringRes
+val BookshelfListStyle.labelRes: Int
+    get() = when (this) {
+        BookshelfListStyle.Card -> R.string.bookshelf_settings_list_style_card
+        BookshelfListStyle.Flat -> R.string.bookshelf_settings_list_style_flat
     }
 
 @get:StringRes

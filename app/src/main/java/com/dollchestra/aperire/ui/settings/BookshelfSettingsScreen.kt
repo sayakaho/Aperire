@@ -52,6 +52,7 @@ import com.dollchestra.aperire.domain.library.BookshelfGridProgressStyle
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfListDensity
 import com.dollchestra.aperire.domain.library.BookshelfListProgressStyle
+import com.dollchestra.aperire.domain.library.BookshelfListStyle
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.Category
@@ -106,6 +107,7 @@ private val PREVIEW_LIST_DESC_FRACTIONS = floatArrayOf(0.78f, 0.66f, 0.72f, 0.56
 sealed interface BookshelfSettingsAction {
     data class SelectViewMode(val mode: BookshelfViewMode) : BookshelfSettingsAction
     data class SelectListDensity(val density: BookshelfListDensity) : BookshelfSettingsAction
+    data class SelectListStyle(val style: BookshelfListStyle) : BookshelfSettingsAction
     data class SelectGridTitleDisplay(val display: BookshelfGridTitleDisplay) : BookshelfSettingsAction
     data class ToggleDirectReading(val enabled: Boolean) : BookshelfSettingsAction
     data class ToggleResumeReaderOnLaunch(val enabled: Boolean) : BookshelfSettingsAction
@@ -145,25 +147,45 @@ fun BookshelfSettingsScreen(
                 BookshelfSettingsAction.NavigateBack -> onBack()
                 BookshelfSettingsAction.NavigateToCategoryManagement -> onNavigateToCategoryManagement()
                 BookshelfSettingsAction.NavigateToGroupAliasManagement -> onNavigateToGroupAliasManagement()
-                is BookshelfSettingsAction.SelectViewMode -> viewModel.setViewMode(action.mode)
-                is BookshelfSettingsAction.SelectListDensity -> viewModel.setListDensity(action.density)
-                is BookshelfSettingsAction.SelectGridTitleDisplay -> viewModel.setGridTitleDisplay(action.display)
-                is BookshelfSettingsAction.ToggleDirectReading -> viewModel.setDirectReading(action.enabled)
-                is BookshelfSettingsAction.ToggleResumeReaderOnLaunch -> viewModel.setResumeReaderOnLaunch(action.enabled)
-                is BookshelfSettingsAction.SelectStartupCategory -> viewModel.setStartupCategoryKey(action.categoryKey)
-                is BookshelfSettingsAction.ToggleSkeuomorphicCover -> viewModel.setSkeuomorphicCover(action.enabled)
-                is BookshelfSettingsAction.SetGridColumns -> viewModel.setGridColumns(action.columns)
-                is BookshelfSettingsAction.SelectGridProgressStyle -> viewModel.setGridProgressStyle(action.style)
-                is BookshelfSettingsAction.SelectListProgressStyle -> viewModel.setListProgressStyle(action.style)
-                is BookshelfSettingsAction.ToggleShowImportOriginBadge -> viewModel.setShowImportOriginBadge(action.enabled)
-                is BookshelfSettingsAction.ToggleShowCategoryCount -> viewModel.setShowCategoryCount(action.enabled)
-                is BookshelfSettingsAction.ToggleUnwrapSingleBookGroups -> viewModel.setUnwrapSingleBookGroups(action.enabled)
-                is BookshelfSettingsAction.ToggleRememberCategoryView -> viewModel.setRememberCategoryView(action.enabled)
-                BookshelfSettingsAction.ClearCategoryViewConfigs -> viewModel.clearCategoryViewConfigs()
-                BookshelfSettingsAction.ResetToDefaults -> viewModel.resetToDefaults()
+                else -> dispatchBookshelfSettingChange(viewModel, action)
             }
         },
     )
+}
+
+private fun dispatchBookshelfSettingChange(
+    viewModel: BookshelfSettingsViewModel,
+    action: BookshelfSettingsAction,
+) {
+    when (action) {
+        is BookshelfSettingsAction.SelectViewMode -> viewModel.setViewMode(action.mode)
+        is BookshelfSettingsAction.SelectListDensity -> viewModel.setListDensity(action.density)
+        is BookshelfSettingsAction.SelectListStyle -> viewModel.setListStyle(action.style)
+        is BookshelfSettingsAction.SelectGridTitleDisplay -> viewModel.setGridTitleDisplay(action.display)
+        is BookshelfSettingsAction.SetGridColumns -> viewModel.setGridColumns(action.columns)
+        is BookshelfSettingsAction.SelectGridProgressStyle -> viewModel.setGridProgressStyle(action.style)
+        is BookshelfSettingsAction.SelectListProgressStyle -> viewModel.setListProgressStyle(action.style)
+        is BookshelfSettingsAction.ToggleSkeuomorphicCover -> viewModel.setSkeuomorphicCover(action.enabled)
+        is BookshelfSettingsAction.ToggleShowImportOriginBadge -> viewModel.setShowImportOriginBadge(action.enabled)
+        else -> dispatchBookshelfOrganizationOrBehavior(viewModel, action)
+    }
+}
+
+private fun dispatchBookshelfOrganizationOrBehavior(
+    viewModel: BookshelfSettingsViewModel,
+    action: BookshelfSettingsAction,
+) {
+    when (action) {
+        is BookshelfSettingsAction.ToggleDirectReading -> viewModel.setDirectReading(action.enabled)
+        is BookshelfSettingsAction.ToggleResumeReaderOnLaunch -> viewModel.setResumeReaderOnLaunch(action.enabled)
+        is BookshelfSettingsAction.SelectStartupCategory -> viewModel.setStartupCategoryKey(action.categoryKey)
+        is BookshelfSettingsAction.ToggleShowCategoryCount -> viewModel.setShowCategoryCount(action.enabled)
+        is BookshelfSettingsAction.ToggleUnwrapSingleBookGroups -> viewModel.setUnwrapSingleBookGroups(action.enabled)
+        is BookshelfSettingsAction.ToggleRememberCategoryView -> viewModel.setRememberCategoryView(action.enabled)
+        BookshelfSettingsAction.ClearCategoryViewConfigs -> viewModel.clearCategoryViewConfigs()
+        BookshelfSettingsAction.ResetToDefaults -> viewModel.resetToDefaults()
+        else -> Unit
+    }
 }
 
 // endregion
@@ -254,6 +276,7 @@ fun BookshelfSettingsContent(
                             BookshelfPreviewHero(
                                 viewMode = settings.viewMode,
                                 listDensity = settings.listDensity,
+                                listStyle = settings.listStyle,
                                 gridColumnsProvider = { previewGridColumnsState.intValue },
                                 gridTitleDisplay = settings.gridTitleDisplay,
                                 skeuomorphicCover = settings.skeuomorphicCover,
@@ -321,6 +344,24 @@ fun BookshelfSettingsContent(
                                         }
 
                                         BookshelfViewMode.List -> {
+                                            item(key = "listStyle") {
+                                                SegmentedDropdownItem(
+                                                    title = stringResource(R.string.bookshelf_settings_list_style),
+                                                    selectedValue = settings.listStyle,
+                                                    options = BookshelfListStyle.entries,
+                                                    onOptionSelected = {
+                                                        onAction(BookshelfSettingsAction.SelectListStyle(it))
+                                                    },
+                                                    labelProvider = { stringResource(it.labelRes) },
+                                                    itemLeadingContent = { style ->
+                                                        Icon(
+                                                            imageVector = listStyleIcon(style),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    },
+                                                )
+                                            }
                                             item(key = "listDensity") {
                                                 SegmentedDropdownItem(
                                                     title = stringResource(R.string.bookshelf_settings_list_density),
@@ -618,6 +659,11 @@ private fun listDensityIcon(density: BookshelfListDensity) = when (density) {
     BookshelfListDensity.Compact -> AperireIcons.ViewList
 }
 
+private fun listStyleIcon(style: BookshelfListStyle) = when (style) {
+    BookshelfListStyle.Card -> AperireIcons.Layers
+    BookshelfListStyle.Flat -> AperireIcons.ViewList
+}
+
 @Composable
 private fun GridColumnsSliderItem(
     gridColumns: Int,
@@ -695,6 +741,7 @@ private data class PreviewPalette(
     val progressColor: Color,
     val progressInverseColor: Color,
     val progressTrackColor: Color,
+    val flatProgressTrackColor: Color,
     val progressBarOverlayTrack: Color,
     val badgeBg: Color,
     val badgeFg: Color,
@@ -770,6 +817,7 @@ private fun rememberPreviewPalette(): PreviewPalette {
             progressColor = colors.primary,
             progressInverseColor = colors.inversePrimary,
             progressTrackColor = colors.surfaceContainerHighest,
+            flatProgressTrackColor = colors.onSurface.copy(alpha = 0.12f),
             progressBarOverlayTrack = colors.scrim.copy(alpha = 0.36f),
             badgeBg = colors.inverseSurface.copy(alpha = 0.82f),
             badgeFg = colors.inverseOnSurface,
@@ -785,6 +833,7 @@ private fun rememberPreviewPalette(): PreviewPalette {
 private fun BookshelfPreviewHero(
     viewMode: BookshelfViewMode,
     listDensity: BookshelfListDensity,
+    listStyle: BookshelfListStyle,
     gridColumnsProvider: () -> Int,
     gridTitleDisplay: BookshelfGridTitleDisplay,
     skeuomorphicCover: Boolean,
@@ -813,6 +862,7 @@ private fun BookshelfPreviewHero(
             BookshelfPreviewCanvas(
                 viewMode = viewMode,
                 listDensity = listDensity,
+                listStyle = listStyle,
                 gridColumnsProvider = gridColumnsProvider,
                 gridTitleDisplay = gridTitleDisplay,
                 skeuomorphicCover = skeuomorphicCover,
@@ -846,6 +896,7 @@ private fun BookshelfPreviewHero(
 private fun BookshelfPreviewCanvas(
     viewMode: BookshelfViewMode,
     listDensity: BookshelfListDensity,
+    listStyle: BookshelfListStyle,
     gridColumnsProvider: () -> Int,
     gridTitleDisplay: BookshelfGridTitleDisplay,
     skeuomorphicCover: Boolean,
@@ -872,6 +923,11 @@ private fun BookshelfPreviewCanvas(
         targetValue = if (listDensity == BookshelfListDensity.Compact) 1f else 0f,
         animationSpec = MotionTokens.SmoothPlacementFloat,
         label = "preview_list_compact",
+    )
+    val listCardSurfaceAlphaState = animateFloatAsState(
+        targetValue = if (listStyle == BookshelfListStyle.Card) 1f else 0f,
+        animationSpec = MotionTokens.SmoothPlacementFloat,
+        label = "preview_list_card_surface_alpha",
     )
     val gridRingAlphaState = animateFloatAsState(
         targetValue = if (gridProgressStyle == BookshelfGridProgressStyle.Ring) 1f else 0f,
@@ -929,6 +985,7 @@ private fun BookshelfPreviewCanvas(
                 val p = modeProgressState.value.coerceIn(0f, 1f)
                 val skeuomorphic = skeuomorphicState.value.coerceIn(0f, 1f)
                 val listCompact = listCompactState.value.coerceIn(0f, 1f)
+                val listCardSurfaceAlpha = listCardSurfaceAlphaState.value.coerceIn(0f, 1f)
                 val gridRingAlpha = gridRingAlphaState.value.coerceIn(0f, 1f)
                 val gridBarAlpha = gridBarAlphaState.value.coerceIn(0f, 1f)
                 val gridBadgeAlpha = gridBadgeAlphaState.value.coerceIn(0f, 1f)
@@ -980,6 +1037,7 @@ private fun BookshelfPreviewCanvas(
                                 cache = cache,
                                 palette = palette,
                                 listCompact = listCompact,
+                                listCardSurfaceAlpha = listCardSurfaceAlpha,
                                 skeuomorphic = skeuomorphic,
                                 ringAlpha = listRingAlpha,
                                 linearBarAlpha = listBarAlpha,
@@ -1136,6 +1194,7 @@ private fun DrawScope.drawListPreview(
     cache: PreviewDrawCache,
     palette: PreviewPalette,
     listCompact: Float,
+    listCardSurfaceAlpha: Float,
     skeuomorphic: Float,
     ringAlpha: Float,
     linearBarAlpha: Float,
@@ -1147,13 +1206,16 @@ private fun DrawScope.drawListPreview(
     val cardHeightPx = lerp(cache.listCardHeightPx, cache.compactListCardHeightPx, listCompact)
     val cardGapPx = lerp(cache.listRowGapPx, cache.compactListRowGapPx, listCompact)
     val cardCornerRadius = CornerRadius(12f * dp1)
-    val innerPadPx = lerp(6f, 5f, listCompact) * dp1
+    val cardInnerPadPx = lerp(6f, 5f, listCompact) * dp1
+    val flatInnerPadPx = lerp(2.5f, 2f, listCompact) * dp1
+    val innerPadPx = lerp(flatInnerPadPx, cardInnerPadPx, listCardSurfaceAlpha)
     val coverGapPx = lerp(10f, 8f, listCompact) * dp1
     val visibleCount = lerp(3f, 4f, listCompact)
     val startY = ((size.height - (cardHeightPx * visibleCount + cardGapPx * (visibleCount - 1f))) / 2f)
         .coerceAtLeast(0f)
 
-    val coverHeightPx = (cardHeightPx - innerPadPx * 2f).coerceAtLeast(1f)
+    val cardCoverHeightPx = (cardHeightPx - cardInnerPadPx * 2f).coerceAtLeast(1f)
+    val coverHeightPx = lerp(cardHeightPx, cardCoverHeightPx, listCardSurfaceAlpha)
     val coverWidthPx = coverHeightPx * BookshelfSettingsDefaults.CoverAspectRatio
     val textLeftPx = innerPadPx + coverWidthPx + coverGapPx
     val textWidthPx = (size.width - textLeftPx - innerPadPx - 4f * dp1).coerceAtLeast(0f)
@@ -1163,22 +1225,31 @@ private fun DrawScope.drawListPreview(
     val lineGapPx = lerp(4.5f, 3.5f, listCompact) * dp1
     val progressHeightPx = 3.5f * dp1
     val verticalEdgeInsetPx = lerp(3f, 2f, listCompact) * dp1
+    val progressTrackColor = androidx.compose.ui.graphics.lerp(
+        palette.flatProgressTrackColor,
+        palette.progressTrackColor,
+        listCardSurfaceAlpha,
+    )
 
     for (index in PREVIEW_LIST_PROGRESS.indices) {
         val rowAlpha = if (index < 3) layerAlpha else listCompact * layerAlpha
         if (rowAlpha <= BookshelfSettingsDefaults.AlphaEpsilon) continue
         val cardTop = startY + index * (cardHeightPx + cardGapPx)
-        drawRoundRect(
-            color = palette.listCardColor.scaleAlpha(rowAlpha),
-            topLeft = Offset(0f, cardTop),
-            size = Size(size.width, cardHeightPx),
-            cornerRadius = cardCornerRadius,
-        )
+        val surfaceAlpha = listCardSurfaceAlpha * rowAlpha
+        if (surfaceAlpha > BookshelfSettingsDefaults.AlphaEpsilon) {
+            drawRoundRect(
+                color = palette.listCardColor.scaleAlpha(surfaceAlpha),
+                topLeft = Offset(0f, cardTop),
+                size = Size(size.width, cardHeightPx),
+                cornerRadius = cardCornerRadius,
+            )
+        }
 
         val paletteIndex = index % palette.coverContainers.size
+        val coverTop = cardTop + (cardHeightPx - coverHeightPx) / 2f
         drawPreviewBookCover(
             cache = cache,
-            topLeft = Offset(innerPadPx, cardTop + innerPadPx),
+            topLeft = Offset(innerPadPx, coverTop),
             coverSize = Size(coverWidthPx, coverHeightPx),
             containerColor = palette.coverContainers[paletteIndex],
             accentColor = palette.coverAccents[paletteIndex],
@@ -1190,7 +1261,7 @@ private fun DrawScope.drawListPreview(
             layerAlpha = rowAlpha,
         )
 
-        val titleY = cardTop + innerPadPx + verticalEdgeInsetPx
+        val titleY = coverTop + verticalEdgeInsetPx
         drawPill(
             color = palette.titlePrimary.scaleAlpha(rowAlpha),
             left = textLeftPx,
@@ -1219,7 +1290,7 @@ private fun DrawScope.drawListPreview(
         }
 
         val progress = PREVIEW_LIST_PROGRESS[index]
-        val bottomAnchorY = cardTop + cardHeightPx - innerPadPx - verticalEdgeInsetPx
+        val bottomAnchorY = coverTop + coverHeightPx - verticalEdgeInsetPx
         val textRightPx = textLeftPx + textWidthPx
         val hasSeries = index % 2 == 0
         val seriesH = lerp(6.5f, 5.5f, listCompact) * dp1
@@ -1246,7 +1317,7 @@ private fun DrawScope.drawListPreview(
             val labelGap = 6f * dp1
             val barWidth = (textWidthPx - labelWidth - labelGap).coerceAtLeast(12f * dp1)
             val fillColor = palette.progressColor.scaleAlpha(rowBarAlpha)
-            drawPill(palette.progressTrackColor.scaleAlpha(rowBarAlpha), textLeftPx, barY, barWidth, progressHeightPx)
+            drawPill(progressTrackColor.scaleAlpha(rowBarAlpha), textLeftPx, barY, barWidth, progressHeightPx)
             drawPill(fillColor, textLeftPx, barY, barWidth * progress, progressHeightPx)
             drawPill(fillColor, textLeftPx + barWidth + labelGap, barY, labelWidth, progressHeightPx)
         }
@@ -1266,7 +1337,7 @@ private fun DrawScope.drawListPreview(
                 topLeft = Offset(ringLeft, ringTop),
                 ringSizePx = ringSizePx,
                 progress = progress,
-                trackColor = palette.progressTrackColor.scaleAlpha(rowRingAlpha),
+                trackColor = progressTrackColor.scaleAlpha(rowRingAlpha),
                 fillColor = fillColor,
                 trackStroke = cache.listRingTrackStroke,
                 fillStroke = cache.listRingFillStroke,

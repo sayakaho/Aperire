@@ -97,6 +97,9 @@ import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
+import com.dollchestra.aperire.domain.library.BookshelfListDensity
+import com.dollchestra.aperire.domain.library.BookshelfListProgressStyle
+import com.dollchestra.aperire.domain.library.BookshelfListStyle
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.ui.components.resolveDisplayTitle
@@ -130,7 +133,6 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 private val BOOKSHELF_GRID_ITEM_SPACING = 12.dp
-private val BOOKSHELF_LIST_ITEM_SPACING = 10.dp
 
 private const val BOOKSHELF_TOP_ANCHOR_KEY = "_bookshelf_top_anchor"
 
@@ -341,6 +343,7 @@ internal fun BookshelfCategoryPage(
         pageSettings.showImportOriginBadge,
         pageSettings.gridTitleDisplay,
         pageSettings.listDensity,
+        pageSettings.listStyle,
     ) {
         BookCardStyle(
             skeuomorphicCover = pageSettings.skeuomorphicCover,
@@ -349,6 +352,7 @@ internal fun BookshelfCategoryPage(
             showImportOriginBadge = pageSettings.showImportOriginBadge,
             gridTitleDisplay = pageSettings.gridTitleDisplay,
             listDensity = pageSettings.listDensity,
+            listStyle = pageSettings.listStyle,
         )
     }
 
@@ -603,8 +607,8 @@ private fun BookshelfItemCanvas(
         val cellHeightPx = (cellWidthPx / BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
         IntSize(cellWidthPx, cellHeightPx)
     }
-    val listCoverSizePx = remember(density, cardStyle.listDensity) {
-        BookCardDefaults.resolveListCoverSizePx(density, cardStyle.listDensity)
+    val listCoverSizePx = remember(density, cardStyle.listDensity, cardStyle.listStyle) {
+        BookCardDefaults.resolveListCoverSizePx(density, cardStyle.listDensity, cardStyle.listStyle)
     }
 
     LaunchedEffect(isPageActive, items, viewMode, usesGridContainer, effectiveGridColumns, gridCoverSizePx, listCoverSizePx) {
@@ -734,24 +738,27 @@ private fun BookshelfItemCanvas(
             bottom = contentPadding.calculateBottomPadding()
         )
     }
-    val anchoredListPadding = remember(contentPadding, layoutDirection) {
+    val listOuterHorizontal = BookCardDefaults.listItemOuterHorizontal(cardStyle.listStyle)
+    val listOuterTop = BookCardDefaults.listItemOuterTop(cardStyle.listStyle)
+    val listOuterBottom = BookCardDefaults.listItemOuterBottom(cardStyle.listStyle)
+    val anchoredListPadding = remember(contentPadding, layoutDirection, listOuterHorizontal, listOuterTop, listOuterBottom) {
         PaddingValues(
             start = (
                 contentPadding.calculateStartPadding(layoutDirection) -
-                    BookCardDefaults.ListShadowBleedHorizontal
+                    listOuterHorizontal
                 ).coerceAtLeast(0.dp),
             top = (
                 contentPadding.calculateTopPadding() -
                     BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT -
-                    BookCardDefaults.ListShadowBleedTop
+                    listOuterTop
                 ).coerceAtLeast(0.dp),
             end = (
                 contentPadding.calculateEndPadding(layoutDirection) -
-                    BookCardDefaults.ListShadowBleedHorizontal
+                    listOuterHorizontal
                 ).coerceAtLeast(0.dp),
             bottom = (
                 contentPadding.calculateBottomPadding() -
-                    BookCardDefaults.ListShadowBleedBottom
+                    listOuterBottom
                 ).coerceAtLeast(0.dp)
         )
     }
@@ -782,7 +789,7 @@ private fun BookshelfItemCanvas(
         .fillMaxSize()
 
     val activeCoverTargetSizePx = if (viewMode == BookshelfViewMode.Grid) gridCoverSizePx else listCoverSizePx
-    val sectionHorizontalPadding = if (viewMode == BookshelfViewMode.Grid) 0.dp else BookCardDefaults.ListShadowBleedHorizontal
+    val sectionHorizontalPadding = if (viewMode == BookshelfViewMode.Grid) 0.dp else listOuterHorizontal
     val stableIsInSelectionModeProvider = remember { { currentIsInSelectionMode } }
     val stableReadingProgressMapProvider = remember { { currentReadingProgressMap } }
     val stableOnBookClick: (Book, Int, Boolean) -> Unit = remember {
@@ -884,11 +891,16 @@ private fun BookshelfItemCanvas(
     Box(modifier = modifier.fillMaxSize()) {
         if (usesGridContainer) {
             val isGridView = viewMode == BookshelfViewMode.Grid
+            val gridHorizontalSpacing = when {
+                isGridView -> BOOKSHELF_GRID_ITEM_SPACING
+                cardStyle.listStyle == BookshelfListStyle.Flat -> 12.dp
+                else -> 8.dp
+            }
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(effectiveGridColumns),
                 contentPadding = activeContainerPadding,
-                horizontalArrangement = Arrangement.spacedBy(if (isGridView) BOOKSHELF_GRID_ITEM_SPACING else 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(gridHorizontalSpacing),
                 verticalArrangement = if (isGridView) Arrangement.spacedBy(BOOKSHELF_GRID_ITEM_SPACING) else Arrangement.Top,
                 modifier = containerModifier
             ) {
@@ -1520,12 +1532,16 @@ private fun MutableList<CurtainRoundedRect>.appendListRevealCurtainShapes(
     boneFaint: Color,
     density: androidx.compose.ui.unit.Density,
 ) = with(density) {
-    val isCompactList = cardStyle.listDensity == com.dollchestra.aperire.domain.library.BookshelfListDensity.Compact
-    val cardHeight = BookCardDefaults.listCardHeight(cardStyle.listDensity).toPx()
-    val cardGap = BOOKSHELF_LIST_ITEM_SPACING.toPx()
+    val isCompactList = cardStyle.listDensity == BookshelfListDensity.Compact
+    val isFlatList = cardStyle.listStyle == BookshelfListStyle.Flat
+    val cardHeight = BookCardDefaults.listCardHeight(cardStyle.listDensity, cardStyle.listStyle).toPx()
+    val cardGap = (
+        BookCardDefaults.listItemOuterTop(cardStyle.listStyle) +
+            BookCardDefaults.listItemOuterBottom(cardStyle.listStyle)
+        ).toPx()
     val cardWidth = (canvasWidth - padH * 2f).coerceAtLeast(0f)
     val cardCorner = CornerRadius(12.dp.toPx(), 12.dp.toPx())
-    val innerPad = 6.dp.toPx()
+    val innerPad = (if (isFlatList) 4.dp else 6.dp).toPx()
     val coverH = (cardHeight - innerPad * 2f).coerceAtLeast(1f)
     val coverW = coverH * BUNKOBON_ASPECT_RATIO
     val textStartOffset = innerPad + coverW + (if (isCompactList) 10.dp else 12.dp).toPx()
@@ -1539,7 +1555,9 @@ private fun MutableList<CurtainRoundedRect>.appendListRevealCurtainShapes(
 
     var cardTop = contentTopPx
     while (cardTop < canvasHeight) {
-        add(CurtainRoundedRect(Offset(padH, cardTop), Size(cardWidth, cardHeight), cardCorner, listCardContainerColor))
+        if (!isFlatList) {
+            add(CurtainRoundedRect(Offset(padH, cardTop), Size(cardWidth, cardHeight), cardCorner, listCardContainerColor))
+        }
         add(CurtainRoundedRect(Offset(padH + innerPad, cardTop + innerPad), Size(coverW, coverH), coverCorner, boneStrong))
         val textLeft = padH + textStartOffset
         var textY = cardTop + innerPad + 4.dp.toPx()
@@ -1551,7 +1569,7 @@ private fun MutableList<CurtainRoundedRect>.appendListRevealCurtainShapes(
             add(CurtainRoundedRect(Offset(textLeft, textY), Size(textWidth * 0.60f, descH), textCorner, boneFaint))
         }
         when (cardStyle.listProgressStyle) {
-            com.dollchestra.aperire.domain.library.BookshelfListProgressStyle.LinearBar -> {
+            BookshelfListProgressStyle.LinearBar -> {
                 add(
                     CurtainRoundedRect(
                         Offset(textLeft, cardTop + cardHeight - innerPad - 4.dp.toPx() - progressH),
@@ -1561,8 +1579,8 @@ private fun MutableList<CurtainRoundedRect>.appendListRevealCurtainShapes(
                     )
                 )
             }
-            com.dollchestra.aperire.domain.library.BookshelfListProgressStyle.Ring,
-            com.dollchestra.aperire.domain.library.BookshelfListProgressStyle.Badge -> {
+            BookshelfListProgressStyle.Ring,
+            BookshelfListProgressStyle.Badge -> {
                 val pillW = 36.dp.toPx().coerceAtMost(textWidth)
                 val pillH = 10.dp.toPx()
                 val pillCorner = CornerRadius(pillH / 2f, pillH / 2f)
@@ -1575,7 +1593,7 @@ private fun MutableList<CurtainRoundedRect>.appendListRevealCurtainShapes(
                     )
                 )
             }
-            com.dollchestra.aperire.domain.library.BookshelfListProgressStyle.Hidden -> Unit
+            BookshelfListProgressStyle.Hidden -> Unit
         }
         cardTop += cardHeight + cardGap
     }

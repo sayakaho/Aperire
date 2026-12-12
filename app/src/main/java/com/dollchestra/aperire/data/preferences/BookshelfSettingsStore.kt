@@ -17,6 +17,7 @@ import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfListDensity
 import com.dollchestra.aperire.domain.library.BookshelfListProgressStyle
+import com.dollchestra.aperire.domain.library.BookshelfListStyle
 import com.dollchestra.aperire.domain.library.BookshelfPinnedGroup
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
@@ -76,6 +77,7 @@ class BookshelfSettingsStore(context: Context) {
     private object Keys {
         val VIEW_MODE = stringPreferencesKey("view_mode")
         val LIST_DENSITY = stringPreferencesKey("list_density")
+        val LIST_STYLE = stringPreferencesKey("list_style")
         val GROUP_BY = stringPreferencesKey("group_by")
         val SUB_GROUP_BY = stringPreferencesKey("sub_group_by")
         val SUB_GROUP_STYLE = stringPreferencesKey("sub_group_style")
@@ -158,6 +160,10 @@ class BookshelfSettingsStore(context: Context) {
 
     suspend fun updateListDensity(density: BookshelfListDensity) {
         mutateSettings { it.copy(listDensity = density) }
+    }
+
+    suspend fun updateListStyle(style: BookshelfListStyle) {
+        mutateSettings { it.copy(listStyle = style) }
     }
 
     suspend fun updateGroupBy(groupBy: BookshelfGroupBy) {
@@ -485,6 +491,7 @@ class BookshelfSettingsStore(context: Context) {
         return BookshelfSettings(
             viewMode = this[Keys.VIEW_MODE].toEnumOrDefault(defaults.viewMode),
             listDensity = this[Keys.LIST_DENSITY].toEnumOrDefault(defaults.listDensity),
+            listStyle = this[Keys.LIST_STYLE].toEnumOrDefault(defaults.listStyle),
             groupBy = groupBy,
             subGroupBy = sanitizeSubGroupBy(groupBy, rawSubGroupBy),
             subGroupStyle = this[Keys.SUB_GROUP_STYLE].toEnumOrDefault(defaults.subGroupStyle),
@@ -514,6 +521,7 @@ class BookshelfSettingsStore(context: Context) {
     private fun MutablePreferences.writeDisplayDiff(prev: BookshelfSettings, next: BookshelfSettings) {
         if (prev.viewMode != next.viewMode) this[Keys.VIEW_MODE] = next.viewMode.name
         if (prev.listDensity != next.listDensity) this[Keys.LIST_DENSITY] = next.listDensity.name
+        if (prev.listStyle != next.listStyle) this[Keys.LIST_STYLE] = next.listStyle.name
         if (prev.gridTitleDisplay != next.gridTitleDisplay) this[Keys.GRID_TITLE_DISPLAY] = next.gridTitleDisplay.name
         if (prev.gridColumns != next.gridColumns) this[Keys.GRID_COLUMNS] = next.gridColumns
         if (prev.skeuomorphicCover != next.skeuomorphicCover) this[Keys.SKEUOMORPHIC_COVER] = next.skeuomorphicCover

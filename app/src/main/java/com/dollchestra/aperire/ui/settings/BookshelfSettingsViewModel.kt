@@ -9,6 +9,7 @@ import com.dollchestra.aperire.domain.library.BookshelfGridProgressStyle
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfListDensity
 import com.dollchestra.aperire.domain.library.BookshelfListProgressStyle
+import com.dollchestra.aperire.domain.library.BookshelfListStyle
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.Category
@@ -40,6 +41,9 @@ class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(ap
 
     fun setListDensity(density: BookshelfListDensity) =
         updateSetting("listDensity") { settingsStore.updateListDensity(density) }
+
+    fun setListStyle(style: BookshelfListStyle) =
+        updateSetting("listStyle") { settingsStore.updateListStyle(style) }
 
     fun setGridTitleDisplay(display: BookshelfGridTitleDisplay) =
         updateSetting("gridTitleDisplay") { settingsStore.updateGridTitleDisplay(display) }

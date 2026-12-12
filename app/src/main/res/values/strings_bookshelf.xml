@@ -269,6 +269,9 @@
     <string name="bookshelf_settings_list_density">List density</string>
     <string name="bookshelf_settings_list_density_standard">Standard</string>
     <string name="bookshelf_settings_list_density_compact">Compact</string>
+    <string name="bookshelf_settings_list_style">List appearance</string>
+    <string name="bookshelf_settings_list_style_card">Cards</string>
+    <string name="bookshelf_settings_list_style_flat">Flat</string>
     <string name="bookshelf_settings_skeuomorphic_cover">3D book cover</string>
     <string name="bookshelf_settings_skeuomorphic_cover_desc">Show spine crease and page edge thickness</string>
     <string name="bookshelf_settings_direct_reading">Open book on tap</string>

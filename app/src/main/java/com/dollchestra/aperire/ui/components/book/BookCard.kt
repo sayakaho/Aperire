@@ -88,6 +88,7 @@ import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfListDensity
 import com.dollchestra.aperire.domain.library.BookshelfListProgressStyle
+import com.dollchestra.aperire.domain.library.BookshelfListStyle
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
@@ -110,6 +111,8 @@ import kotlin.math.roundToInt
 object BookCardDefaults {
     val ListCardHeight: Dp = 140.dp
     val CompactListCardHeight: Dp = 96.dp
+    val FlatListCardHeight: Dp = 148.dp
+    val FlatCompactListCardHeight: Dp = 104.dp
     /**
      * 列表卡片外层阴影安全留白，由外层 [Modifier.animateItem] 容器承载以确保离屏淡入淡出不裁切 2D 阴影。
      * 上下留白之和等于列表项 10.dp 视觉间距，调用方需从列表 contentPadding / spacedBy 中等量扣减。
@@ -118,21 +121,58 @@ object BookCardDefaults {
     val ListShadowBleedTop: Dp = AperireShadowLevel.Card.bleedTop
     val ListShadowBleedBottom: Dp = AperireShadowLevel.Card.bleedBottom
     val ListShadowBleed: PaddingValues = AperireShadowLevel.Card.bleedInsets
+    private val FlatListItemOuterVertical: Dp = 4.dp
+    private val FlatListItemOuterPadding: PaddingValues = PaddingValues(vertical = FlatListItemOuterVertical)
     private val ListCardCoverVerticalPadding: Dp = 12.dp
+    private val FlatListCoverVerticalPadding: Dp = 8.dp
     private val DarkCutEdgeColor = Color.White.copy(alpha = 0.08f)
     private val LightCutEdgeColor = Color.Black.copy(alpha = 0.05f)
 
-    fun listCardHeight(listDensity: BookshelfListDensity): Dp = when (listDensity) {
-        BookshelfListDensity.Standard -> ListCardHeight
-        BookshelfListDensity.Compact -> CompactListCardHeight
+    fun listCardHeight(
+        listDensity: BookshelfListDensity,
+        listStyle: BookshelfListStyle = BookshelfListStyle.Card,
+    ): Dp = when (listStyle) {
+        BookshelfListStyle.Card -> when (listDensity) {
+            BookshelfListDensity.Standard -> ListCardHeight
+            BookshelfListDensity.Compact -> CompactListCardHeight
+        }
+        BookshelfListStyle.Flat -> when (listDensity) {
+            BookshelfListDensity.Standard -> FlatListCardHeight
+            BookshelfListDensity.Compact -> FlatCompactListCardHeight
+        }
+    }
+
+    fun listItemOuterPadding(listStyle: BookshelfListStyle): PaddingValues = when (listStyle) {
+        BookshelfListStyle.Card -> ListShadowBleed
+        BookshelfListStyle.Flat -> FlatListItemOuterPadding
+    }
+
+    fun listItemOuterHorizontal(listStyle: BookshelfListStyle): Dp = when (listStyle) {
+        BookshelfListStyle.Card -> ListShadowBleedHorizontal
+        BookshelfListStyle.Flat -> 0.dp
+    }
+
+    fun listItemOuterTop(listStyle: BookshelfListStyle): Dp = when (listStyle) {
+        BookshelfListStyle.Card -> ListShadowBleedTop
+        BookshelfListStyle.Flat -> FlatListItemOuterVertical
+    }
+
+    fun listItemOuterBottom(listStyle: BookshelfListStyle): Dp = when (listStyle) {
+        BookshelfListStyle.Card -> ListShadowBleedBottom
+        BookshelfListStyle.Flat -> FlatListItemOuterVertical
     }
 
     fun resolveListCoverSizePx(
         density: Density,
         listDensity: BookshelfListDensity = BookshelfListDensity.Standard,
+        listStyle: BookshelfListStyle = BookshelfListStyle.Card,
     ): IntSize {
-        val cardHeight = listCardHeight(listDensity)
-        val heightPx = with(density) { (cardHeight - ListCardCoverVerticalPadding).toPx() }
+        val cardHeight = listCardHeight(listDensity, listStyle)
+        val verticalPadding = when (listStyle) {
+            BookshelfListStyle.Card -> ListCardCoverVerticalPadding
+            BookshelfListStyle.Flat -> FlatListCoverVerticalPadding
+        }
+        val heightPx = with(density) { (cardHeight - verticalPadding).toPx() }
             .roundToInt()
             .coerceAtLeast(1)
         val widthPx = (heightPx * BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
@@ -155,6 +195,7 @@ data class BookCardStyle(
     val showImportOriginBadge: Boolean = true,
     val gridTitleDisplay: BookshelfGridTitleDisplay = BookshelfGridTitleDisplay.SingleLine,
     val listDensity: BookshelfListDensity = BookshelfListDensity.Standard,
+    val listStyle: BookshelfListStyle = BookshelfListStyle.Card,
 ) {
     companion object {
         val Default = BookCardStyle()
@@ -511,10 +552,12 @@ private fun ListBookCard(
         isPinned = isPinned
     )
     val isCompact = style.listDensity == BookshelfListDensity.Compact
-    val cardHeight = BookCardDefaults.listCardHeight(style.listDensity)
+    val isFlat = style.listStyle == BookshelfListStyle.Flat
+    val cardHeight = BookCardDefaults.listCardHeight(style.listDensity, style.listStyle)
+    val contentPadding = if (isFlat) 4.dp else 6.dp
     val density = LocalDensity.current
-    val resolvedCoverSizePx = coverTargetSizePx ?: remember(density, style.listDensity) {
-        BookCardDefaults.resolveListCoverSizePx(density, style.listDensity)
+    val resolvedCoverSizePx = coverTargetSizePx ?: remember(density, style.listDensity, style.listStyle) {
+        BookCardDefaults.resolveListCoverSizePx(density, style.listDensity, style.listStyle)
     }
     val importOrigin = remember(book.sourceUri) { book.resolveImportOrigin() }
     val showOriginBadge = style.showImportOriginBadge || isUploading
@@ -527,6 +570,7 @@ private fun ListBookCard(
         isPinned = isPinned,
         selectionState = selectionState,
         isInSelectionMode = isInSelectionMode,
+        listStyle = style.listStyle,
         modifier = modifier,
         cardModifier = Modifier.height(cardHeight)
     ) {
@@ -534,7 +578,7 @@ private fun ListBookCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(6.dp)
+                .padding(contentPadding)
         ) {
             Box(modifier = Modifier.fillMaxHeight()) {
                 BookCover(
@@ -610,6 +654,7 @@ private fun ListBookCard(
                     progressPercent = progressPercent,
                     progressStyle = progressStyle,
                     isCompact = isCompact,
+                    isFlat = isFlat,
                 )
             }
         }
@@ -623,9 +668,15 @@ private fun ListBookFooterSection(
     progressPercent: Float,
     progressStyle: BookshelfListProgressStyle,
     isCompact: Boolean,
+    isFlat: Boolean,
 ) {
     val hasSeries = !series.isNullOrBlank() || seriesPosition != null
     val topPadding = if (isCompact) 2.dp else 4.dp
+    val progressTrackColor = if (isFlat) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHighest
+    }
 
     when (progressStyle) {
         BookshelfListProgressStyle.LinearBar -> {
@@ -635,7 +686,10 @@ private fun ListBookFooterSection(
                     .fillMaxWidth()
                     .padding(top = topPadding),
             ) {
-                ListBookLinearProgressRow(progressPercent = progressPercent)
+                ListBookLinearProgressRow(
+                    progressPercent = progressPercent,
+                    trackColor = progressTrackColor,
+                )
                 if (hasSeries) {
                     ListBookSeriesSection(
                         series = series,
@@ -669,6 +723,7 @@ private fun ListBookFooterSection(
                 ListBookInlineProgressIndicator(
                     progressPercent = progressPercent,
                     progressStyle = progressStyle,
+                    trackColor = progressTrackColor,
                 )
             }
         }
@@ -690,6 +745,7 @@ private fun ListBookFooterSection(
 @Composable
 private fun ListBookLinearProgressRow(
     progressPercent: Float,
+    trackColor: Color,
 ) {
     val percentInt = (progressPercent.coerceIn(0f, 1f) * 100f).roundToInt()
     Row(
@@ -700,7 +756,7 @@ private fun ListBookLinearProgressRow(
         CompactLinearProgressIndicator(
             progress = progressPercent,
             color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            trackColor = trackColor,
             modifier = Modifier.weight(1f),
         )
 
@@ -719,6 +775,7 @@ private fun ListBookLinearProgressRow(
 private fun ListBookInlineProgressIndicator(
     progressPercent: Float,
     progressStyle: BookshelfListProgressStyle,
+    trackColor: Color,
 ) {
     val percentInt = (progressPercent.coerceIn(0f, 1f) * 100f).roundToInt()
     when (progressStyle) {
@@ -730,7 +787,7 @@ private fun ListBookInlineProgressIndicator(
                 CompactCircularProgressIndicator(
                     progress = progressPercent,
                     color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    trackColor = trackColor,
                     modifier = Modifier.size(14.dp),
                 )
 
@@ -890,6 +947,110 @@ private fun GridBookGroupCard(
     )
 }
 
+private data class ListBookGroupMetrics(
+    val horizontalPadding: Dp,
+    val headerTopPadding: Dp,
+    val headerBottomPadding: Dp,
+    val galleryBottomPadding: Dp,
+    val galleryItemSpacing: Dp,
+    val galleryItemWidth: Dp,
+)
+
+private fun resolveListBookGroupMetrics(
+    listDensity: BookshelfListDensity,
+    listStyle: BookshelfListStyle,
+): ListBookGroupMetrics {
+    val isCompact = listDensity == BookshelfListDensity.Compact
+    val isFlat = listStyle == BookshelfListStyle.Flat
+    val verticalEdgePadding = when {
+        isFlat && isCompact -> 4.dp
+        isFlat -> 6.dp
+        isCompact -> 10.dp
+        else -> 12.dp
+    }
+    return ListBookGroupMetrics(
+        horizontalPadding = if (isFlat) 4.dp else 16.dp,
+        headerTopPadding = verticalEdgePadding,
+        headerBottomPadding = if (isCompact) 6.dp else 8.dp,
+        galleryBottomPadding = verticalEdgePadding,
+        galleryItemSpacing = if (isCompact) 8.dp else 10.dp,
+        galleryItemWidth = if (isCompact) BookCardTokens.CompactGalleryItemWidth else BookCardTokens.GalleryItemWidth,
+    )
+}
+
+@Composable
+private fun ListBookGroupHeader(
+    group: BookGroup,
+    metrics: ListBookGroupMetrics,
+    reserveTrailingBadgeSpace: Boolean,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = metrics.horizontalPadding,
+                end = metrics.horizontalPadding,
+                top = metrics.headerTopPadding,
+                bottom = metrics.headerBottomPadding,
+            )
+    ) {
+        Text(
+            text = group.resolveDisplayName(),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(end = if (reserveTrailingBadgeSpace) 28.dp else 0.dp)
+        )
+
+        Spacer(modifier = Modifier.height(3.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            val authorText = remember(group.type, group.books) {
+                if (group.type == BookshelfGroupBy.Series) {
+                    group.books.firstOrNull { !it.author.isNullOrBlank() }?.author?.trim()
+                } else {
+                    null
+                }
+            }
+
+            if (!authorText.isNullOrBlank()) {
+                Text(
+                    text = authorText,
+                    style = BookCardTokens.ListAuthorStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = pluralStringResource(R.plurals.bookshelf_group_book_count, group.bookCount, group.bookCount),
+                    style = BookCardTokens.GroupCountStyle,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Icon(
+                    imageVector = AperireIcons.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ListBookGroupCard(
     group: BookGroup,
@@ -912,11 +1073,12 @@ private fun ListBookGroupCard(
     val currentOnBookClick by rememberUpdatedState(onBookClick)
     val currentOnBookLongClick by rememberUpdatedState(onBookLongClick)
 
-    val isCompact = style.listDensity == BookshelfListDensity.Compact
-    val galleryItemWidth = if (isCompact) BookCardTokens.CompactGalleryItemWidth else BookCardTokens.GalleryItemWidth
+    val metrics = remember(style.listDensity, style.listStyle) {
+        resolveListBookGroupMetrics(style.listDensity, style.listStyle)
+    }
     val density = LocalDensity.current
-    val galleryTargetSizePx = remember(density, galleryItemWidth) {
-        val widthPx = with(density) { galleryItemWidth.toPx() }.roundToInt().coerceAtLeast(1)
+    val galleryTargetSizePx = remember(density, metrics.galleryItemWidth) {
+        val widthPx = with(density) { metrics.galleryItemWidth.toPx() }.roundToInt().coerceAtLeast(1)
         val heightPx = (widthPx / BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
         IntSize(widthPx, heightPx)
     }
@@ -927,80 +1089,23 @@ private fun ListBookGroupCard(
         isPinned = isPinned,
         selectionState = selectionState,
         isInSelectionMode = isInSelectionMode,
+        listStyle = style.listStyle,
         modifier = modifier
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = if (isCompact) 10.dp else 12.dp,
-                        bottom = if (isCompact) 6.dp else 8.dp
-                    )
-            ) {
-                Text(
-                    text = group.resolveDisplayName(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(
-                        end = if (isInSelectionMode || selectionState.isActive || isPinned) 28.dp else 0.dp
-                    )
-                )
-
-                Spacer(modifier = Modifier.height(3.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    val authorText = remember(group.type, group.books) {
-                        if (group.type == BookshelfGroupBy.Series) {
-                            group.books.firstOrNull { !it.author.isNullOrBlank() }?.author?.trim()
-                        } else {
-                            null
-                        }
-                    }
-
-                    if (!authorText.isNullOrBlank()) {
-                        Text(
-                            text = authorText,
-                            style = BookCardTokens.ListAuthorStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = pluralStringResource(R.plurals.bookshelf_group_book_count, group.bookCount, group.bookCount),
-                            style = BookCardTokens.GroupCountStyle,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Icon(
-                            imageVector = AperireIcons.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                }
-            }
+            ListBookGroupHeader(
+                group = group,
+                metrics = metrics,
+                reserveTrailingBadgeSpace = isInSelectionMode || selectionState.isActive || isPinned,
+            )
 
             LazyRow(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (isCompact) 10.dp else 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp),
+                contentPadding = PaddingValues(
+                    start = metrics.horizontalPadding,
+                    end = metrics.horizontalPadding,
+                    bottom = metrics.galleryBottomPadding,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(metrics.galleryItemSpacing),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 items(group.books, key = { it.id }, contentType = { "gallery_book" }) { book ->
@@ -1030,7 +1135,7 @@ private fun ListBookGroupCard(
                         uploadProgress = bookUploadProgress,
                         hasRemoteUpdate = book.bookUuid in unreadUpdateBookUuids,
                         targetSizePx = galleryTargetSizePx,
-                        itemWidth = galleryItemWidth,
+                        itemWidth = metrics.galleryItemWidth,
                         modifier = Modifier.animateItem(
                             fadeInSpec = MotionTokens.SmoothPlacementFloat,
                             placementSpec = MotionTokens.ItemReorderPlacement,
@@ -1224,10 +1329,14 @@ private fun ListCardShell(
     isInSelectionMode: Boolean,
     modifier: Modifier = Modifier,
     cardModifier: Modifier = Modifier,
+    listStyle: BookshelfListStyle = BookshelfListStyle.Card,
     isPinned: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val cardShape = BookCardTokens.CardShape
+    val isFlat = listStyle == BookshelfListStyle.Flat
+    val outerPadding = BookCardDefaults.listItemOuterPadding(listStyle)
+    val badgePadding = if (isFlat) 4.dp else 8.dp
     val interactionSource = remember { MutableInteractionSource() }
     var isPressed by remember { mutableStateOf(false) }
     val onPressedChange = remember { { pressed: Boolean -> isPressed = pressed } }
@@ -1238,13 +1347,13 @@ private fun ListCardShell(
         label = "list_card_press_scale",
     )
 
-    val containerColorState = rememberAnimatedListContainerColorState(selectionState)
+    val containerColorState = rememberAnimatedListContainerColorState(selectionState, listStyle)
 
-    // 外层承载 animateItem 等布局动画修饰符并预留阴影留白，避免离屏 alpha 合成裁切外扩阴影。
+    // 外层承载 animateItem 等布局动画修饰符并预留卡片阴影或平铺项间距，避免离屏 alpha 合成裁切外扩阴影。
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(BookCardDefaults.ListShadowBleed)
+            .padding(outerPadding)
     ) {
         Box(
             modifier = cardModifier
@@ -1254,9 +1363,20 @@ private fun ListCardShell(
                     scaleX = scale
                     scaleY = scale
                 }
-                .aperireDropShadow(shape = cardShape, level = AperireShadowLevel.Card)
+                .then(
+                    if (isFlat) {
+                        Modifier
+                    } else {
+                        Modifier.aperireDropShadow(shape = cardShape, level = AperireShadowLevel.Card)
+                    }
+                )
                 .clip(cardShape)
-                .drawBehind { drawRect(containerColorState.value) }
+                .drawBehind {
+                    val bgColor = containerColorState.value
+                    if (bgColor.alpha > 0f) {
+                        drawRect(bgColor)
+                    }
+                }
                 .indication(interactionSource, LocalIndication.current)
                 .selectableCardGesture(
                     interactionSource = interactionSource,
@@ -1270,14 +1390,14 @@ private fun ListCardShell(
             CardPinOverlay(
                 isPinned = isPinned,
                 isSelectionActive = isInSelectionMode || selectionState.isActive,
-                badgePadding = 8.dp
+                badgePadding = badgePadding
             )
 
             CardSelectionOverlay(
                 selectionState = selectionState,
                 isInSelectionMode = isInSelectionMode,
                 shape = cardShape,
-                badgePadding = 8.dp,
+                badgePadding = badgePadding,
                 showScrim = false
             )
         }
@@ -1285,18 +1405,31 @@ private fun ListCardShell(
 }
 
 @Composable
-private fun rememberAnimatedListContainerColorState(selectionState: BookCardSelectionState): State<Color> {
+private fun rememberAnimatedListContainerColorState(
+    selectionState: BookCardSelectionState,
+    listStyle: BookshelfListStyle,
+): State<Color> {
     val primary = MaterialTheme.colorScheme.primary
     val surfaceBright = MaterialTheme.colorScheme.surfaceBright
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
-    val baseContainerColor = remember(primary, surfaceBright) {
-        primary.copy(alpha = 0.035f).compositeOver(surfaceBright)
+    val baseContainerColor = remember(primary, surfaceBright, listStyle) {
+        when (listStyle) {
+            BookshelfListStyle.Card -> primary.copy(alpha = 0.035f).compositeOver(surfaceBright)
+            BookshelfListStyle.Flat -> Color.Transparent
+        }
     }
-    val targetColor = remember(selectionState, primaryContainer, baseContainerColor) {
-        when (selectionState) {
-            BookCardSelectionState.Selected -> primaryContainer.copy(alpha = 0.35f).compositeOver(baseContainerColor)
-            BookCardSelectionState.Partial -> primaryContainer.copy(alpha = 0.16f).compositeOver(baseContainerColor)
-            BookCardSelectionState.None -> baseContainerColor
+    val targetColor = remember(selectionState, listStyle, primaryContainer, baseContainerColor) {
+        when (listStyle) {
+            BookshelfListStyle.Card -> when (selectionState) {
+                BookCardSelectionState.Selected -> primaryContainer.copy(alpha = 0.35f).compositeOver(baseContainerColor)
+                BookCardSelectionState.Partial -> primaryContainer.copy(alpha = 0.16f).compositeOver(baseContainerColor)
+                BookCardSelectionState.None -> baseContainerColor
+            }
+            BookshelfListStyle.Flat -> when (selectionState) {
+                BookCardSelectionState.Selected -> primaryContainer.copy(alpha = 0.32f)
+                BookCardSelectionState.Partial -> primaryContainer.copy(alpha = 0.16f)
+                BookCardSelectionState.None -> Color.Transparent
+            }
         }
     }
     return animateColorAsState(

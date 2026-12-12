@@ -795,6 +795,15 @@ enum class BookshelfListDensity {
 }
 
 /**
+ * 书架列表条目容器外观。
+ */
+@Serializable
+enum class BookshelfListStyle {
+    Card,
+    Flat
+}
+
+/**
  * 书架网格卡片阅读进度展示方式。
  */
 @Serializable
@@ -875,6 +884,7 @@ data class BookshelfPinnedGroup(
 data class BookshelfSettings(
     val viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
     val listDensity: BookshelfListDensity = BookshelfListDensity.Standard,
+    val listStyle: BookshelfListStyle = BookshelfListStyle.Card,
     val groupBy: BookshelfGroupBy = BookshelfGroupBy.None,
     val subGroupBy: BookshelfGroupBy = BookshelfGroupBy.None,
     val subGroupStyle: BookshelfSubGroupStyle = BookshelfSubGroupStyle.Section,
@@ -941,6 +951,7 @@ data class BookshelfSettings(
     fun hasCustomPreferences(): Boolean =
         viewMode != DEFAULT.viewMode ||
             listDensity != DEFAULT.listDensity ||
+            listStyle != DEFAULT.listStyle ||
             gridTitleDisplay != DEFAULT.gridTitleDisplay ||
             gridColumns != DEFAULT.gridColumns ||
             skeuomorphicCover != DEFAULT.skeuomorphicCover ||
@@ -957,6 +968,7 @@ data class BookshelfSettings(
     fun withDefaultPreferences(): BookshelfSettings = copy(
         viewMode = DEFAULT.viewMode,
         listDensity = DEFAULT.listDensity,
+        listStyle = DEFAULT.listStyle,
         gridTitleDisplay = DEFAULT.gridTitleDisplay,
         gridColumns = DEFAULT.gridColumns,
         skeuomorphicCover = DEFAULT.skeuomorphicCover,

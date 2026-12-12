@@ -18,6 +18,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig
 import com.dollchestra.aperire.domain.library.BookshelfListDensity
+import com.dollchestra.aperire.domain.library.BookshelfListStyle
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.Category
@@ -51,6 +52,7 @@ class BookshelfSettingsUiTest {
                         settings = when (action) {
                             is BookshelfSettingsAction.SelectViewMode -> settings.copy(viewMode = action.mode)
                             is BookshelfSettingsAction.SelectListDensity -> settings.copy(listDensity = action.density)
+                            is BookshelfSettingsAction.SelectListStyle -> settings.copy(listStyle = action.style)
                             else -> settings
                         }
                     },
@@ -59,25 +61,37 @@ class BookshelfSettingsUiTest {
         }
 
         val gridColumnsTitle = context.getString(R.string.bookshelf_settings_grid_columns)
+        val listStyleTitle = context.getString(R.string.bookshelf_settings_list_style)
+        val listStyleFlatLabel = context.getString(BookshelfListStyle.Flat.labelRes)
         val listDensityTitle = context.getString(R.string.bookshelf_settings_list_density)
         val listModeLabel = context.getString(BookshelfViewMode.List.labelRes)
         val gridModeLabel = context.getString(BookshelfViewMode.Grid.labelRes)
 
         composeRule.onNodeWithText(gridColumnsTitle).assertExists()
+        composeRule.onNodeWithText(listStyleTitle).assertDoesNotExist()
         composeRule.onNodeWithText(listDensityTitle).assertDoesNotExist()
 
         composeRule.onNodeWithText(listModeLabel).performClick()
         composeRule.waitForIdle()
 
         assertEquals(BookshelfViewMode.List, settings.viewMode)
+        composeRule.onNodeWithText(listStyleTitle).assertExists()
         composeRule.onNodeWithText(listDensityTitle).assertExists()
         composeRule.onNodeWithText(gridColumnsTitle).assertDoesNotExist()
+
+        composeRule.onNodeWithText(listStyleTitle).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(listStyleFlatLabel).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(BookshelfListStyle.Flat, settings.listStyle)
 
         composeRule.onNodeWithText(gridModeLabel).performClick()
         composeRule.waitForIdle()
 
         assertEquals(BookshelfViewMode.Grid, settings.viewMode)
         composeRule.onNodeWithText(gridColumnsTitle).assertExists()
+        composeRule.onNodeWithText(listStyleTitle).assertDoesNotExist()
     }
 
     @Test
@@ -117,6 +131,7 @@ class BookshelfSettingsUiTest {
         composeRule.runOnIdle {
             settings = settings.copy(
                 listDensity = BookshelfListDensity.Compact,
+                listStyle = BookshelfListStyle.Flat,
                 startupCategoryKey = BookshelfCategory.Custom(9L, "轻小说").key,
                 categoryViewConfigs = mapOf(
                     BookshelfCategory.All.key to BookshelfCategoryViewConfig(viewMode = BookshelfViewMode.List)
@@ -144,6 +159,7 @@ class BookshelfSettingsUiTest {
         composeRule.waitForIdle()
 
         assertEquals(BookshelfSettings.DEFAULT.listDensity, settings.listDensity)
+        assertEquals(BookshelfSettings.DEFAULT.listStyle, settings.listStyle)
         assertEquals(null, settings.startupCategoryKey)
         composeRule.onNodeWithContentDescription(resetCd).assertIsNotEnabled()
     }

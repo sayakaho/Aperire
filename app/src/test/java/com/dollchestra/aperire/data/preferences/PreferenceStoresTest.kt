@@ -14,6 +14,7 @@ import com.dollchestra.aperire.domain.library.ImportSortOrder
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfListDensity
+import com.dollchestra.aperire.domain.library.BookshelfListStyle
 import com.dollchestra.aperire.domain.library.BookshelfGridProgressStyle
 import com.dollchestra.aperire.domain.library.BookshelfListProgressStyle
 import com.dollchestra.aperire.domain.library.BookshelfSettings
@@ -473,6 +474,7 @@ class PreferenceStoresTest {
 
         store.updateViewMode(BookshelfViewMode.List)
         store.updateListDensity(BookshelfListDensity.Compact)
+        store.updateListStyle(BookshelfListStyle.Flat)
         store.updateGridProgressStyle(BookshelfGridProgressStyle.BottomBar)
         store.updateListProgressStyle(BookshelfListProgressStyle.Badge)
         store.updateStartupCategoryKey(deletedKey)
@@ -484,6 +486,7 @@ class PreferenceStoresTest {
         val current = store.settingsState.value
         assertEquals(BookshelfViewMode.List, current.viewMode)
         assertEquals(BookshelfListDensity.Compact, current.listDensity)
+        assertEquals(BookshelfListStyle.Flat, current.listStyle)
         assertEquals(BookshelfGridProgressStyle.BottomBar, current.gridProgressStyle)
         assertEquals(BookshelfListProgressStyle.Badge, current.listProgressStyle)
         assertEquals(deletedKey, current.startupCategoryKey)
@@ -505,6 +508,7 @@ class PreferenceStoresTest {
         val afterReset = store.settingsFlow.first()
         assertFalse(afterReset.hasCustomPreferences())
         assertEquals(BookshelfViewMode.Grid, afterReset.viewMode)
+        assertEquals(BookshelfListStyle.Card, afterReset.listStyle)
         assertEquals(listOf(aliasRule), afterReset.groupAliasRules)
         assertTrue("book-uuid-1" in afterReset.pinnedBookUuids)
         assertTrue(keptKey in afterReset.categoryViewConfigs)

@@ -252,6 +252,9 @@
     <string name="bookshelf_settings_list_density">列表密度</string>
     <string name="bookshelf_settings_list_density_standard">标准</string>
     <string name="bookshelf_settings_list_density_compact">紧凑</string>
+    <string name="bookshelf_settings_list_style">列表外观</string>
+    <string name="bookshelf_settings_list_style_card">卡片</string>
+    <string name="bookshelf_settings_list_style_flat">平铺</string>
     <string name="bookshelf_settings_skeuomorphic_cover">立体书封</string>
     <string name="bookshelf_settings_skeuomorphic_cover_desc">展示书脊折痕与纸页厚度</string>
     <string name="bookshelf_settings_direct_reading">点击直接阅读</string>

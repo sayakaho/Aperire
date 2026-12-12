@@ -252,6 +252,9 @@
     <string name="bookshelf_settings_list_density">リスト密度</string>
     <string name="bookshelf_settings_list_density_standard">標準</string>
     <string name="bookshelf_settings_list_density_compact">コンパクト</string>
+    <string name="bookshelf_settings_list_style">リスト外観</string>
+    <string name="bookshelf_settings_list_style_card">カード</string>
+    <string name="bookshelf_settings_list_style_flat">フラット</string>
     <string name="bookshelf_settings_skeuomorphic_cover">立体表紙</string>
     <string name="bookshelf_settings_skeuomorphic_cover_desc">背表紙の折り目とページの厚みを表現</string>
     <string name="bookshelf_settings_direct_reading">タップですぐに開く</string>
