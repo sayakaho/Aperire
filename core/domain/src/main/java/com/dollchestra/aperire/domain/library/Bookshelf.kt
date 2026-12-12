@@ -1884,13 +1884,13 @@ private fun compareSeriesPositions(a: Float?, b: Float?, descending: Boolean): I
     return if (descending) validB.compareTo(validA) else validA.compareTo(validB)
 }
 
-private class PrecomputedTextSortKey(
+class PrecomputedTextSortKey(
     val isBlank: Boolean,
     val bucketOrder: Int,
     val normalizedKey: String,
 )
 
-private fun precomputeTextSortKey(
+fun precomputeTextSortKey(
     raw: String,
     bucketResolver: BookshelfTextBucketResolver,
 ): PrecomputedTextSortKey {
@@ -1911,7 +1911,7 @@ private fun precomputeTextSortKey(
     )
 }
 
-private fun comparePrecomputedTextKeys(
+fun comparePrecomputedTextKeys(
     a: PrecomputedTextSortKey,
     b: PrecomputedTextSortKey,
     indexLocale: BookshelfIndexLocale,

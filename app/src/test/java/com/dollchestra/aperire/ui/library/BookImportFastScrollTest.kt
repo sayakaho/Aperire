@@ -63,6 +63,16 @@ class BookImportFastScrollTest {
             listOf("Alpha.epub", "百年孤独.epub", "《三体》.epub", "追风筝的人.epub", "1984.epub", "下载中.epub", "已入库.epub"),
             asc.map { it.name },
         )
+        assertEquals(
+            asc.map { it.name },
+            sortImportCandidates(
+                books = books,
+                sortBy = ImportSortBy.Name,
+                sortOrder = ImportSortOrder.Ascending,
+                indexLocale = BookshelfIndexLocale.Pinyin,
+                bucketResolver = resolver,
+            ).map { it.name },
+        )
 
         val activeBuckets = asc.take(5).map { resolver.resolveBucket(it.sortTitleText()) }
         for (i in 1 until activeBuckets.size) {
@@ -364,41 +374,23 @@ class BookImportFastScrollTest {
 
         val groups = listOf(allImportedZ, transferringB, freshD, allImportedA, partialC)
 
-        val byNameAsc = groups.sortedWith(
-            buildImportGroupComparator(ImportSortBy.Name, ImportSortOrder.Ascending)
-        )
+        val byNameAsc = sortImportGroups(groups, ImportSortBy.Name, ImportSortOrder.Ascending)
         assertEquals(
             listOf("C_部分导入", "D_全新目录", "B_下载中", "A_已全导", "Z_已全导"),
             byNameAsc.map { it.directoryName },
         )
 
-        val byDateDesc = groups.sortedWith(
-            buildImportGroupComparator(ImportSortBy.Date, ImportSortOrder.Descending)
-        )
+        val byDateDesc = sortImportGroups(groups, ImportSortBy.Date, ImportSortOrder.Descending)
         assertEquals(
             listOf("C_部分导入", "D_全新目录", "B_下载中", "A_已全导", "Z_已全导"),
             byDateDesc.map { it.directoryName },
         )
 
         // Size uses unimported books for active groups (partialC=10KB < freshD=20KB)
-        val bySizeDesc = groups.sortedWith(
-            buildImportGroupComparator(ImportSortBy.Size, ImportSortOrder.Descending)
-        )
+        val bySizeDesc = sortImportGroups(groups, ImportSortBy.Size, ImportSortOrder.Descending)
         assertEquals(
             listOf("D_全新目录", "C_部分导入", "B_下载中", "A_已全导", "Z_已全导"),
             bySizeDesc.map { it.directoryName },
-        )
-        assertEquals(
-            byNameAsc.map { it.directoryName },
-            sortImportGroups(groups, ImportSortBy.Name, ImportSortOrder.Ascending).map { it.directoryName },
-        )
-        assertEquals(
-            byDateDesc.map { it.directoryName },
-            sortImportGroups(groups, ImportSortBy.Date, ImportSortOrder.Descending).map { it.directoryName },
-        )
-        assertEquals(
-            bySizeDesc.map { it.directoryName },
-            sortImportGroups(groups, ImportSortBy.Size, ImportSortOrder.Descending).map { it.directoryName },
         )
     }
 

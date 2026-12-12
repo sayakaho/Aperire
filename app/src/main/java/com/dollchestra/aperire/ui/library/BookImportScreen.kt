@@ -296,6 +296,7 @@ fun BookImportScreen(
         // Subscribe to the full library only while the category rule preview sheet is actually open.
         bookshelfBooksProvider = { viewModel.bookshelfBooks.collectAsStateWithLifecycle().value },
         persistedUrisProvider = { viewModel.persistedUris.collectAsStateWithLifecycle().value },
+        transferProgressByUriProvider = { viewModel.transferProgressByUri.collectAsStateWithLifecycle().value },
         snackbarHostState = snackbarHostState,
         onBack = onBack,
         onRefreshScan = viewModel::refreshScan,
@@ -353,6 +354,7 @@ fun BookImportContent(
     bookshelfBooksProvider: @Composable () -> List<Book> = { bookshelfBooks },
     persistedUris: Set<String> = emptySet(),
     persistedUrisProvider: @Composable () -> Set<String> = { persistedUris },
+    transferProgressByUriProvider: @Composable () -> Map<String, Float> = { emptyMap() },
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onBack: () -> Unit = {},
     onRefreshScan: () -> Unit = {},
@@ -508,6 +510,7 @@ fun BookImportContent(
                             sortOrder = mgmtSettings.importSortOrder,
                         ),
                         selectedUris = state.selectedUris,
+                        transferProgressByUriProvider = transferProgressByUriProvider,
                         groupExpandOverrides = groupExpandOverrides,
                         filePickerEnabled = !state.isBusy,
                         isCloudScanning = state.isCloudScanning,
@@ -922,6 +925,7 @@ private fun ImportCandidateList(
     sortBy: ImportSortBy,
     scrollResetKey: ImportListScrollResetKey,
     selectedUris: Set<String>,
+    transferProgressByUriProvider: @Composable () -> Map<String, Float>,
     groupExpandOverrides: Map<String, Boolean>,
     filePickerEnabled: Boolean,
     isCloudScanning: Boolean,
@@ -937,7 +941,18 @@ private fun ImportCandidateList(
 ) {
     val manualGroupLabel = stringResource(R.string.book_import_files_group)
     val driveRootLabel = stringResource(R.string.cloud_import_drive_root)
-    val serviceLabels = CloudServiceType.entries.associateWith { stringResource(it.displayLabelRes()) }
+    val webDavLabel = stringResource(CloudServiceType.WebDAV.displayLabelRes())
+    val s3Label = stringResource(CloudServiceType.S3.displayLabelRes())
+    val googleDriveLabel = stringResource(CloudServiceType.GoogleDrive.displayLabelRes())
+    val oneDriveLabel = stringResource(CloudServiceType.OneDrive.displayLabelRes())
+    val serviceLabels = remember(webDavLabel, s3Label, googleDriveLabel, oneDriveLabel) {
+        mapOf(
+            CloudServiceType.WebDAV to webDavLabel,
+            CloudServiceType.S3 to s3Label,
+            CloudServiceType.GoogleDrive to googleDriveLabel,
+            CloudServiceType.OneDrive to oneDriveLabel,
+        )
+    }
     val downloadFailedLabel = stringResource(R.string.cloud_transfers_status_download_failed)
     val importFailedLabel = stringResource(R.string.cloud_transfers_status_import_failed)
     val containerColor = defaultSegmentedContainerColor()
@@ -1020,8 +1035,14 @@ private fun ImportCandidateList(
                         )
                     }
                     is ImportDisplayRow.BookItem -> {
+                        val liveTransferProgress = if (row.book.isInActiveTransfer) {
+                            transferProgressByUriProvider()[row.book.uriString] ?: row.book.transferProgress
+                        } else {
+                            row.book.transferProgress
+                        }
                         BookCandidateListItem(
                             book = row.book,
+                            transferProgress = liveTransferProgress,
                             isChecked = row.book.uriString in selectedUris,
                             shape = segmentedShape(
                                 index = row.shapeIndex,
@@ -1456,6 +1477,7 @@ private fun ImportFolderCountBadge(
 @Composable
 private fun BookCandidateListItem(
     book: ImportCandidateBook,
+    transferProgress: Float?,
     isChecked: Boolean,
     shape: Shape,
     containerColor: Color,
@@ -1495,7 +1517,7 @@ private fun BookCandidateListItem(
             if (isInActiveTransfer) {
                 CandidateTransferLeadingIndicator(
                     status = book.transferStatus,
-                    progress = book.transferProgress,
+                    progress = transferProgress,
                     isLocal = isLocalCandidate
                 )
             } else {
@@ -1522,6 +1544,7 @@ private fun BookCandidateListItem(
             )
             BookCandidateMetadataRow(
                 book = book,
+                transferProgress = transferProgress,
                 isAlreadyExists = isAlreadyExists,
                 isInActiveTransfer = isInActiveTransfer,
                 isFailedTransfer = isFailedTransfer,
@@ -1544,6 +1567,7 @@ private fun BookCandidateListItem(
 @Composable
 private fun BookCandidateMetadataRow(
     book: ImportCandidateBook,
+    transferProgress: Float?,
     isAlreadyExists: Boolean,
     isInActiveTransfer: Boolean,
     isFailedTransfer: Boolean,
@@ -1570,7 +1594,7 @@ private fun BookCandidateMetadataRow(
         when {
             isInActiveTransfer -> CandidateTransferBadge(
                 status = book.transferStatus,
-                progress = book.transferProgress,
+                progress = transferProgress,
                 isLocal = book.cloudSource == null
             )
             isFailedTransfer -> CandidatePill(

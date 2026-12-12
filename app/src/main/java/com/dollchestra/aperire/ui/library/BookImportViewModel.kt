@@ -17,6 +17,7 @@ import com.dollchestra.aperire.data.remote.transfer.CloudScannedBook
 import com.dollchestra.aperire.data.remote.GoogleAuthCancelledException
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
 import com.dollchestra.aperire.data.repository.ExistingBookFingerprints
+import com.dollchestra.aperire.data.storage.ScannedFile
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
 import com.dollchestra.aperire.domain.book.formatFileSize
@@ -36,7 +37,10 @@ import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
 import com.dollchestra.aperire.domain.library.ImportSourceFilter
 import com.dollchestra.aperire.domain.library.LocalImportRequest
+import com.dollchestra.aperire.domain.library.PrecomputedTextSortKey
 import com.dollchestra.aperire.domain.library.bookshelfTextComparator
+import com.dollchestra.aperire.domain.library.comparePrecomputedTextKeys
+import com.dollchestra.aperire.domain.library.precomputeTextSortKey
 import com.dollchestra.aperire.domain.library.resolveBookshelfIndexLocale
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import java.time.Instant
@@ -47,6 +51,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -172,8 +178,6 @@ data class BookImportUiState(
 ) {
     val isBusy: Boolean
         get() = stage is ImportWorkspaceStage.Scanning
-    val hasAnyCandidates: Boolean
-        get() = (stage as? ImportWorkspaceStage.Ready)?.let { !it.layout.isEmpty } ?: false
     val isAllVisibleSelected: Boolean
         get() = visibleSelectableUris.isNotEmpty() && visibleSelectableUris.all { it in selectedUris }
 }
@@ -306,52 +310,55 @@ private fun compareDirectedOptionalDate(aDate: Long, bDate: Long, descending: Bo
     }
 }
 
-private data class SortableImportGroup(
+private class SortableImportBook(
+    val book: ImportCandidateBook,
+    val titleKey: PrecomputedTextSortKey,
+)
+
+internal fun sortImportCandidates(
+    books: List<ImportCandidateBook>,
+    sortBy: ImportSortBy,
+    sortOrder: ImportSortOrder,
+    indexLocale: BookshelfIndexLocale = resolveBookshelfIndexLocale(),
+    bucketResolver: BookshelfTextBucketResolver = androidBookshelfTextBucketResolver(indexLocale),
+): List<ImportCandidateBook> {
+    if (books.size <= 1) return books
+    val descending = sortOrder == ImportSortOrder.Descending
+    val entries = Array(books.size) { idx ->
+        val book = books[idx]
+        SortableImportBook(
+            book = book,
+            titleKey = precomputeTextSortKey(book.sortTitleText(), bucketResolver),
+        )
+    }
+    entries.sortWith { a, b ->
+        val shelfCmp = a.book.isAlreadyInBookshelf.compareTo(b.book.isAlreadyInBookshelf)
+        if (shelfCmp != 0) return@sortWith shelfCmp
+        val transferCmp = a.book.isInActiveTransfer.compareTo(b.book.isInActiveTransfer)
+        if (transferCmp != 0) return@sortWith transferCmp
+
+        val primary = when (sortBy) {
+            ImportSortBy.Name -> comparePrecomputedTextKeys(a.titleKey, b.titleKey, indexLocale, descending)
+            ImportSortBy.Date -> compareDirectedOptionalDate(a.book.lastModified, b.book.lastModified, descending)
+            ImportSortBy.Size -> {
+                val cmp = a.book.size.compareTo(b.book.size)
+                if (descending) -cmp else cmp
+            }
+        }
+        if (primary != 0) return@sortWith primary
+
+        val titleTie = comparePrecomputedTextKeys(a.titleKey, b.titleKey, indexLocale)
+        if (titleTie != 0) return@sortWith titleTie
+        String.CASE_INSENSITIVE_ORDER.compare(a.book.name, b.book.name)
+    }
+    return List(entries.size) { entries[it].book }
+}
+
+private class SortableImportGroup(
     val group: ImportCandidateGroup,
     val statusTier: Int,
     val sortMetric: Long,
-)
-
-private fun compareGroupEntries(
-    a: SortableImportGroup,
-    b: SortableImportGroup,
-    sortBy: ImportSortBy,
-    descending: Boolean,
-    textComparator: Comparator<String>,
-): Int {
-    val tierCmp = a.statusTier.compareTo(b.statusTier)
-    if (tierCmp != 0) return tierCmp
-
-    val primary = when (sortBy) {
-        ImportSortBy.Name -> {
-            val cmp = textComparator.compare(a.group.directoryName, b.group.directoryName)
-            if (descending) -cmp else cmp
-        }
-        ImportSortBy.Date -> compareDirectedOptionalDate(a.sortMetric, b.sortMetric, descending)
-        ImportSortBy.Size -> {
-            val cmp = a.sortMetric.compareTo(b.sortMetric)
-            if (descending) -cmp else cmp
-        }
-    }
-    if (primary != 0) return primary
-
-    val dirTie = textComparator.compare(a.group.directoryName, b.group.directoryName)
-    if (dirTie != 0) return dirTie
-    return (a.group.serviceType?.ordinal ?: -1).compareTo(b.group.serviceType?.ordinal ?: -1)
-}
-
-private fun toSortableGroup(
-    group: ImportCandidateGroup,
-    sortBy: ImportSortBy,
-    descending: Boolean,
-): SortableImportGroup = SortableImportGroup(
-    group = group,
-    statusTier = importGroupStatusTier(group.books),
-    sortMetric = when (sortBy) {
-        ImportSortBy.Name -> 0L
-        ImportSortBy.Date -> groupSortDate(group, descending)
-        ImportSortBy.Size -> groupSortSize(group)
-    },
+    val dirNameKey: PrecomputedTextSortKey,
 )
 
 internal fun sortImportGroups(
@@ -362,31 +369,39 @@ internal fun sortImportGroups(
     bucketResolver: BookshelfTextBucketResolver = androidBookshelfTextBucketResolver(indexLocale),
 ): List<ImportCandidateGroup> {
     if (groups.size <= 1) return groups
-    val textComparator = bookshelfTextComparator(indexLocale, bucketResolver)
     val descending = sortOrder == ImportSortOrder.Descending
-    return groups
-        .map { toSortableGroup(it, sortBy, descending) }
-        .sortedWith { a, b -> compareGroupEntries(a, b, sortBy, descending, textComparator) }
-        .map { it.group }
-}
-
-internal fun buildImportGroupComparator(
-    sortBy: ImportSortBy,
-    sortOrder: ImportSortOrder,
-    indexLocale: BookshelfIndexLocale = resolveBookshelfIndexLocale(),
-    bucketResolver: BookshelfTextBucketResolver = androidBookshelfTextBucketResolver(indexLocale),
-): Comparator<ImportCandidateGroup> {
-    val textComparator = bookshelfTextComparator(indexLocale, bucketResolver)
-    val descending = sortOrder == ImportSortOrder.Descending
-    return Comparator { a, b ->
-        compareGroupEntries(
-            a = toSortableGroup(a, sortBy, descending),
-            b = toSortableGroup(b, sortBy, descending),
-            sortBy = sortBy,
-            descending = descending,
-            textComparator = textComparator,
+    val entries = Array(groups.size) { idx ->
+        val group = groups[idx]
+        SortableImportGroup(
+            group = group,
+            statusTier = importGroupStatusTier(group.books),
+            sortMetric = when (sortBy) {
+                ImportSortBy.Name -> 0L
+                ImportSortBy.Date -> groupSortDate(group, descending)
+                ImportSortBy.Size -> groupSortSize(group)
+            },
+            dirNameKey = precomputeTextSortKey(group.directoryName, bucketResolver),
         )
     }
+    entries.sortWith { a, b ->
+        val tierCmp = a.statusTier.compareTo(b.statusTier)
+        if (tierCmp != 0) return@sortWith tierCmp
+
+        val primary = when (sortBy) {
+            ImportSortBy.Name -> comparePrecomputedTextKeys(a.dirNameKey, b.dirNameKey, indexLocale, descending)
+            ImportSortBy.Date -> compareDirectedOptionalDate(a.sortMetric, b.sortMetric, descending)
+            ImportSortBy.Size -> {
+                val cmp = a.sortMetric.compareTo(b.sortMetric)
+                if (descending) -cmp else cmp
+            }
+        }
+        if (primary != 0) return@sortWith primary
+
+        val dirTie = comparePrecomputedTextKeys(a.dirNameKey, b.dirNameKey, indexLocale)
+        if (dirTie != 0) return@sortWith dirTie
+        (a.group.serviceType?.ordinal ?: -1).compareTo(b.group.serviceType?.ordinal ?: -1)
+    }
+    return List(entries.size) { entries[it].group }
 }
 
 private data class CloudScanStatus(
@@ -466,6 +481,30 @@ internal fun buildCloudTransferOverlayMap(snapshot: CloudTransferSnapshot): Map<
     return result
 }
 
+internal fun buildCloudTransferProgressMap(snapshot: CloudTransferSnapshot): Map<String, Float> {
+    if (snapshot.tasks.isEmpty()) return emptyMap()
+    val result = HashMap<String, Float>()
+    for (task in snapshot.tasks) {
+        if (!task.status.isUnfinished) continue
+        val progress = task.progress ?: continue
+        val uri = when (task.direction) {
+            CloudTransferDirection.Download -> task.source?.canonicalUri
+            CloudTransferDirection.LocalImport -> task.localFileUri
+            CloudTransferDirection.Upload -> null
+        } ?: continue
+        result.putIfAbsent(uri, progress)
+    }
+    return result
+}
+
+internal fun buildCloudTransferStatusOverlays(snapshot: CloudTransferSnapshot): Map<String, CloudTransferOverlay> {
+    val full = buildCloudTransferOverlayMap(snapshot)
+    if (full.isEmpty()) return emptyMap()
+    return full.mapValues { (_, overlay) ->
+        if (overlay.progress == null) overlay else CloudTransferOverlay(status = overlay.status, progress = null)
+    }
+}
+
 private fun ImportCandidateBook.applyRuntimeState(
     fingerprints: ExistingBookFingerprints?,
     overlays: Map<String, CloudTransferOverlay>,
@@ -539,15 +578,6 @@ private fun DirectoryScanInternalStage.applyRuntimeState(
     else -> this
 }
 
-internal fun computeAllSelectable(
-    manualBooks: List<ImportCandidateBook>,
-    dirStage: DirectoryScanInternalStage
-): List<ImportCandidateBook> {
-    return (manualBooks + extractDirBooks(dirStage))
-        .filter { it.isSelectable }
-        .distinctBy { it.uriString }
-}
-
 internal suspend fun collectScanTriggers(
     scanConfigFlow: Flow<ScanConfig>,
     refreshTrigger: Flow<Long>,
@@ -570,14 +600,13 @@ internal class BookImportSelectionCoordinator {
     private val lock = Any()
     private var manualBooks: List<ImportCandidateBook> = emptyList()
     private var directoryStage: DirectoryScanInternalStage = DirectoryScanInternalStage.Scanning(0)
-    // Retained separately from directoryStage so an in-flight refresh (`Scanning`) does not drop prior selections.
-    private var resolvedDirBooks: List<ImportCandidateBook> = emptyList()
+    // Populated only while directoryStage is Scanning so an in-flight refresh does not drop prior selections.
+    private var retainedDirBooksDuringScan: List<ImportCandidateBook> = emptyList()
     private var existingFingerprints: ExistingBookFingerprints? = null
     private var transferOverlays: Map<String, CloudTransferOverlay> = emptyMap()
     private var previousSelectableUris: Set<String> = emptySet()
     private var selectedUris: Set<String> = emptySet()
-    private var cachedSelectableBooks: List<ImportCandidateBook> = emptyList()
-    private var cachedSelectableUriSet: Set<String> = emptySet()
+    private var activeSelectableUriSet: Set<String> = emptySet()
 
     private val _snapshot = MutableStateFlow(SelectionWorkspaceSnapshot())
     val snapshot: StateFlow<SelectionWorkspaceSnapshot> = _snapshot.asStateFlow()
@@ -592,16 +621,19 @@ internal class BookImportSelectionCoordinator {
                 .map { it.applyRuntimeState(existingFingerprints, transferOverlays) }
             if (newCandidates.isEmpty()) return
             manualBooks = newCandidates + manualBooks
-            reconcileSelectionLocked()
-            refreshSelectableCacheLocked()
+            reconcileSelectionAndCacheLocked()
             publishLocked()
         }
     }
 
     fun markScanningStarted() {
         synchronized(lock) {
+            val current = directoryStage
+            if (current is DirectoryScanInternalStage.Ready) {
+                retainedDirBooksDuringScan = extractDirBooks(current)
+            }
             directoryStage = DirectoryScanInternalStage.Scanning(0)
-            refreshSelectableCacheLocked()
+            activeSelectableUriSet = collectCurrentSelectableUrisLocked(includeRetained = false)
             publishLocked()
         }
     }
@@ -620,9 +652,8 @@ internal class BookImportSelectionCoordinator {
         synchronized(lock) {
             val projected = stage.applyRuntimeState(existingFingerprints, transferOverlays)
             directoryStage = projected
-            resolvedDirBooks = extractDirBooks(projected)
-            reconcileSelectionLocked()
-            refreshSelectableCacheLocked()
+            retainedDirBooksDuringScan = emptyList()
+            reconcileSelectionAndCacheLocked()
             publishLocked()
         }
     }
@@ -646,22 +677,36 @@ internal class BookImportSelectionCoordinator {
     private fun reapplyRuntimeStateLocked() {
         val updatedManual = applyRuntimeStateToList(manualBooks, existingFingerprints, transferOverlays)
         val updatedStage = directoryStage.applyRuntimeState(existingFingerprints, transferOverlays)
-        val updatedResolved = applyRuntimeStateToList(resolvedDirBooks, existingFingerprints, transferOverlays)
-        if (updatedManual === manualBooks && updatedStage === directoryStage && updatedResolved === resolvedDirBooks) return
+        val updatedRetained = if (retainedDirBooksDuringScan.isEmpty()) {
+            retainedDirBooksDuringScan
+        } else {
+            applyRuntimeStateToList(retainedDirBooksDuringScan, existingFingerprints, transferOverlays)
+        }
+        if (updatedManual === manualBooks &&
+            updatedStage === directoryStage &&
+            updatedRetained === retainedDirBooksDuringScan
+        ) {
+            return
+        }
         manualBooks = updatedManual
         directoryStage = updatedStage
-        resolvedDirBooks = updatedResolved
-        val validSelectableUris = collectSelectableUrisLocked()
+        retainedDirBooksDuringScan = updatedRetained
+        val activeUris = collectCurrentSelectableUrisLocked(includeRetained = false)
+        val retainedUris = if (retainedDirBooksDuringScan.isEmpty()) {
+            activeUris
+        } else {
+            collectCurrentSelectableUrisLocked(includeRetained = true)
+        }
         // 运行时状态变化仅剔除进入传输/已入库而不再可选的条目，不主动替用户重勾失败、取消或重新释放的条目
-        selectedUris = selectedUris intersect validSelectableUris
-        previousSelectableUris = validSelectableUris
-        refreshSelectableCacheLocked()
+        selectedUris = selectedUris intersect retainedUris
+        previousSelectableUris = retainedUris
+        activeSelectableUriSet = activeUris
         publishLocked()
     }
 
     fun toggleSelectAllForVisible(visibleSelectableUris: Set<String>) {
         synchronized(lock) {
-            val validVisible = visibleSelectableUris intersect cachedSelectableUriSet
+            val validVisible = visibleSelectableUris intersect activeSelectableUriSet
             if (validVisible.isEmpty()) return
             val allVisibleSelected = validVisible.all { it in selectedUris }
             val next = if (allVisibleSelected) {
@@ -677,7 +722,7 @@ internal class BookImportSelectionCoordinator {
 
     fun toggleBook(uriString: String, checked: Boolean) {
         synchronized(lock) {
-            val next = if (checked && uriString in cachedSelectableUriSet) {
+            val next = if (checked && uriString in activeSelectableUriSet) {
                 selectedUris + uriString
             } else {
                 selectedUris - uriString
@@ -691,7 +736,7 @@ internal class BookImportSelectionCoordinator {
     fun toggleGroup(uris: Set<String>, selectAll: Boolean) {
         synchronized(lock) {
             val next = if (selectAll) {
-                selectedUris + (uris intersect cachedSelectableUriSet)
+                selectedUris + (uris intersect activeSelectableUriSet)
             } else {
                 selectedUris - uris
             }
@@ -704,27 +749,58 @@ internal class BookImportSelectionCoordinator {
     fun snapshotSelectedBooks(
         sourceFilter: ImportSourceFilter = ImportSourceFilter.All
     ): List<ImportCandidateBook> = synchronized(lock) {
-        cachedSelectableBooks.filter { book ->
-            book.uriString in selectedUris && book.matchesSourceFilter(sourceFilter)
+        if (selectedUris.isEmpty()) return emptyList()
+        val seen = HashSet<String>(selectedUris.size)
+        val result = ArrayList<ImportCandidateBook>(selectedUris.size)
+        fun collectFrom(books: List<ImportCandidateBook>) {
+            for (book in books) {
+                if (!book.isSelectable || book.uriString !in selectedUris) continue
+                if (book.matchesSourceFilter(sourceFilter) && seen.add(book.uriString)) {
+                    result.add(book)
+                }
+            }
         }
+        collectFrom(manualBooks)
+        val stage = directoryStage
+        if (stage is DirectoryScanInternalStage.Ready) {
+            collectFrom(stage.standaloneBooks)
+            for (group in stage.groups) collectFrom(group.books)
+        }
+        result
     }
 
-    private fun collectSelectableUrisLocked(): Set<String> = (manualBooks + resolvedDirBooks)
-        .asSequence()
-        .filter { it.isSelectable }
-        .map { it.uriString }
-        .toSet()
-
-    private fun reconcileSelectionLocked() {
-        val newSelectableUris = collectSelectableUrisLocked()
-        val addedUris = newSelectableUris - previousSelectableUris
-        selectedUris = (selectedUris intersect newSelectableUris) + addedUris
-        previousSelectableUris = newSelectableUris
+    private fun collectCurrentSelectableUrisLocked(includeRetained: Boolean): Set<String> {
+        val result = HashSet<String>()
+        fun addSelectable(books: List<ImportCandidateBook>) {
+            for (book in books) {
+                if (book.isSelectable) result.add(book.uriString)
+            }
+        }
+        addSelectable(manualBooks)
+        when (val stage = directoryStage) {
+            is DirectoryScanInternalStage.Ready -> {
+                addSelectable(stage.standaloneBooks)
+                for (group in stage.groups) addSelectable(group.books)
+            }
+            is DirectoryScanInternalStage.Scanning -> {
+                if (includeRetained) addSelectable(retainedDirBooksDuringScan)
+            }
+            else -> Unit
+        }
+        return result
     }
 
-    private fun refreshSelectableCacheLocked() {
-        cachedSelectableBooks = computeAllSelectable(manualBooks, directoryStage)
-        cachedSelectableUriSet = cachedSelectableBooks.mapTo(HashSet(cachedSelectableBooks.size)) { it.uriString }
+    private fun reconcileSelectionAndCacheLocked() {
+        val activeUris = collectCurrentSelectableUrisLocked(includeRetained = false)
+        val retainedUris = if (retainedDirBooksDuringScan.isEmpty()) {
+            activeUris
+        } else {
+            collectCurrentSelectableUrisLocked(includeRetained = true)
+        }
+        val addedUris = retainedUris - previousSelectableUris
+        selectedUris = (selectedUris intersect retainedUris) + addedUris
+        previousSelectableUris = retainedUris
+        activeSelectableUriSet = activeUris
     }
 
     private fun publishLocked() {
@@ -808,11 +884,20 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
     private val _cloudScanErrors = MutableStateFlow<Map<CloudServiceType, String>>(emptyMap())
     private val _pendingDriveAuthScopes = MutableStateFlow<List<String>?>(null)
     private val _refreshTrigger = MutableStateFlow(0L)
-    private val forceCloudRefreshPending = AtomicBoolean(false)
+    private val forceRefreshPending = AtomicBoolean(false)
+
+    val transferProgressByUri: StateFlow<Map<String, Float>> = cloudTransferManager.snapshot
+        .map(::buildCloudTransferProgressMap)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = buildCloudTransferProgressMap(cloudTransferManager.snapshot.value)
+        )
 
     init {
         selectionCoordinator.applyTransferOverlays(
-            buildCloudTransferOverlayMap(cloudTransferManager.snapshot.value)
+            buildCloudTransferStatusOverlays(cloudTransferManager.snapshot.value)
         )
 
         viewModelScope.launch(Dispatchers.Default) {
@@ -825,7 +910,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
 
         viewModelScope.launch(Dispatchers.Default) {
             cloudTransferManager.snapshot
-                .map(::buildCloudTransferOverlayMap)
+                .map(::buildCloudTransferStatusOverlays)
                 .distinctUntilChanged()
                 .collect { overlays ->
                     selectionCoordinator.applyTransferOverlays(overlays)
@@ -854,8 +939,8 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                 },
                 refreshTrigger = _refreshTrigger,
                 onScan = { config ->
-                    val forceCloudRefresh = forceCloudRefreshPending.getAndSet(false)
-                    performScan(config, forceCloudRefresh = forceCloudRefresh)
+                    val forceRefresh = forceRefreshPending.getAndSet(false)
+                    performScan(config, forceRefresh = forceRefresh)
                 }
             )
         }
@@ -950,19 +1035,19 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             )
             else -> {
                 val bucketResolver = androidBookshelfTextBucketResolver(options.indexLocale)
-                val bookComparator = buildImportCandidateComparator(
-                    sortBy = options.sortBy,
-                    sortOrder = options.sortOrder,
-                    indexLocale = options.indexLocale,
-                    bucketResolver = bucketResolver,
-                )
 
                 fun filterAndSort(books: List<ImportCandidateBook>): List<ImportCandidateBook> {
                     val filtered = books.filter { book ->
                         book.matchesSourceFilter(options.sourceFilter) &&
                             (!options.hideImportedBooks || !book.isAlreadyInBookshelf)
                     }
-                    return filtered.sortedWith(bookComparator)
+                    return sortImportCandidates(
+                        books = filtered,
+                        sortBy = options.sortBy,
+                        sortOrder = options.sortOrder,
+                        indexLocale = options.indexLocale,
+                        bucketResolver = bucketResolver,
+                    )
                 }
 
                 val readyStage = dirStage as? DirectoryScanInternalStage.Ready
@@ -1075,8 +1160,34 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun refreshScan() {
-        forceCloudRefreshPending.set(true)
+        forceRefreshPending.set(true)
         _refreshTrigger.update { it + 1 }
+    }
+
+    private fun buildLocalScanResult(
+        scanned: List<ScannedFile>
+    ): Pair<List<ImportCandidateBook>, List<ImportCandidateGroup>> {
+        if (scanned.isEmpty()) return emptyList<ImportCandidateBook>() to emptyList()
+        val standalone = ArrayList<ImportCandidateBook>()
+        val groupBuckets = LinkedHashMap<String, MutableList<ImportCandidateBook>>()
+        for (file in scanned) {
+            val candidate = ImportCandidateBook(
+                uriString = file.uri.toString(),
+                name = file.name,
+                size = file.size,
+                lastModified = file.lastModified,
+                sourceType = ImportSourceFilter.Local
+            )
+            if (file.directoryName.isEmpty()) {
+                standalone.add(candidate)
+            } else {
+                groupBuckets.getOrPut(file.directoryName) { ArrayList() }.add(candidate)
+            }
+        }
+        val groups = groupBuckets.map { (dirName, books) ->
+            ImportCandidateGroup(directoryName = dirName, books = books)
+        }
+        return standalone to groups
     }
 
     private fun buildCloudGroups(
@@ -1111,26 +1222,9 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private suspend fun publishDirectoryResultIfActive(
-        standaloneBooks: List<ImportCandidateBook>,
-        groups: List<ImportCandidateGroup>,
-        noDirectoriesOnEmpty: Boolean = false
-    ) {
-        currentCoroutineContext().ensureActive()
-        val stage = when {
-            standaloneBooks.isNotEmpty() || groups.isNotEmpty() -> DirectoryScanInternalStage.Ready(
-                standaloneBooks = standaloneBooks,
-                groups = groups
-            )
-            noDirectoriesOnEmpty -> DirectoryScanInternalStage.NoDirectories
-            else -> DirectoryScanInternalStage.Empty
-        }
-        selectionCoordinator.applyDirectoryScanResult(stage)
-    }
-
     private suspend fun performScan(
         config: ScanConfig,
-        forceCloudRefresh: Boolean = false
+        forceRefresh: Boolean = false
     ) {
         currentCoroutineContext().ensureActive()
 
@@ -1146,6 +1240,16 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
 
+        val cachedLocal = if (hasLocalDirs && !forceRefresh) {
+            bookLibraryService.readCachedLocalScan(
+                scanDirectories = config.scanDirectories,
+                excludedDirectories = config.excludedDirectories,
+                supportedExtensions = config.supportedExtensions,
+                minFileSizeKb = config.minFileSizeKb,
+            )
+        } else {
+            null
+        }
         val cloudCacheLookup = if (hasCloudDirs) {
             cloudDirectoryScanner.readCachedScanState(
                 directories = config.cloudScanDirectories,
@@ -1155,162 +1259,167 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             null
         }
-        val canShowInstantCloudCache = cloudCacheLookup != null && cloudCacheLookup.hasAnyCached
 
-        if (!canShowInstantCloudCache) {
+        val needsLocalScan = hasLocalDirs && cachedLocal == null
+        val needsCloudScan = hasCloudDirs && (forceRefresh || cloudCacheLookup == null || !cloudCacheLookup.hasAllFresh)
+        val initialLocal = cachedLocal?.let(::buildLocalScanResult) ?: (emptyList<ImportCandidateBook>() to emptyList())
+        val initialCloudGroups = cloudCacheLookup?.takeIf { it.hasAnyCached }?.let { buildCloudGroups(it.cachedBooks) }.orEmpty()
+        val hasInstantContent = initialLocal.first.isNotEmpty() || initialLocal.second.isNotEmpty() || initialCloudGroups.isNotEmpty()
+
+        if (!hasInstantContent && (needsLocalScan || needsCloudScan)) {
             selectionCoordinator.markScanningStarted()
         }
 
-        val scanSettings = BookManagementSettings(
-            scanDirectories = config.scanDirectories,
-            excludedDirectories = config.excludedDirectories,
-            supportedExtensions = config.supportedExtensions,
-            minFileSizeKb = config.minFileSizeKb
-        )
-
-        var localStandaloneBooks: List<ImportCandidateBook> = emptyList()
-        var localGroups: List<ImportCandidateGroup> = emptyList()
+        val publishLock = Any()
+        var currentLocalStandalone = initialLocal.first
+        var currentLocalGroups = initialLocal.second
+        var currentCloudGroups = initialCloudGroups
         var localHadRevokedPermission = false
+        var hasShownAnyContent = hasInstantContent
+
+        fun publishMergedSnapshot(noDirectoriesOnEmpty: Boolean = false) {
+            val standalone: List<ImportCandidateBook>
+            val groups: List<ImportCandidateGroup>
+            synchronized(publishLock) {
+                standalone = currentLocalStandalone
+                groups = currentLocalGroups + currentCloudGroups
+                if (standalone.isNotEmpty() || groups.isNotEmpty()) {
+                    hasShownAnyContent = true
+                }
+            }
+            val stage = when {
+                standalone.isNotEmpty() || groups.isNotEmpty() -> DirectoryScanInternalStage.Ready(
+                    standaloneBooks = standalone,
+                    groups = groups
+                )
+                noDirectoriesOnEmpty -> DirectoryScanInternalStage.NoDirectories
+                else -> DirectoryScanInternalStage.Empty
+            }
+            selectionCoordinator.applyDirectoryScanResult(stage)
+        }
 
         try {
             val scanJob = currentCoroutineContext()[Job]
-            currentCoroutineContext().ensureActive()
-
             awaitInitialExistingFingerprints()
             currentCoroutineContext().ensureActive()
 
-            if (hasLocalDirs) {
-                val scanned = try {
-                    bookLibraryService.scanCandidateFiles(scanSettings) { count, _ ->
-                        if (scanJob?.isActive == true && !canShowInstantCloudCache) {
-                            selectionCoordinator.updateScanningProgress(count)
-                        }
-                    }
-                } catch (_: SecurityException) {
-                    localHadRevokedPermission = true
-                    emptyList()
-                } catch (_: StoragePermissionRevokedException) {
-                    localHadRevokedPermission = true
-                    emptyList()
-                }
-
-                currentCoroutineContext().ensureActive()
-
-                val standalone = ArrayList<ImportCandidateBook>()
-                val groupBuckets = LinkedHashMap<String, MutableList<ImportCandidateBook>>()
-                for (file in scanned) {
-                    val uriString = file.uri.toString()
-                    val candidate = ImportCandidateBook(
-                        uriString = uriString,
-                        name = file.name,
-                        size = file.size,
-                        lastModified = file.lastModified,
-                        sourceType = ImportSourceFilter.Local
-                    )
-                    if (file.directoryName.isEmpty()) {
-                        standalone.add(candidate)
-                    } else {
-                        groupBuckets.getOrPut(file.directoryName) { ArrayList() }.add(candidate)
-                    }
-                }
-                localStandaloneBooks = standalone
-                localGroups = groupBuckets.map { (dirName, books) ->
-                    ImportCandidateGroup(directoryName = dirName, books = books)
-                }
-
-                if (!hasCloudDirs) {
-                    publishDirectoryResultIfActive(
-                        standaloneBooks = localStandaloneBooks,
-                        groups = localGroups,
-                        noDirectoriesOnEmpty = localHadRevokedPermission
-                    )
-                    return
-                }
+            if (!needsLocalScan && !needsCloudScan) {
+                publishMergedSnapshot()
+                return
             }
 
-            if (hasCloudDirs) {
-                val cachedCloudGroups = cloudCacheLookup?.let {
-                    if (it.hasAnyCached) buildCloudGroups(it.cachedBooks) else emptyList()
-                }.orEmpty()
-                val immediateGroups = localGroups + cachedCloudGroups
+            if (hasInstantContent) {
+                publishMergedSnapshot()
+            }
 
-                // Fresh 命中（5 分钟内且非手动刷新）：直接 0ms 复用缓存，不发网络请求
-                if (!forceCloudRefresh && cloudCacheLookup != null && cloudCacheLookup.hasAllFresh) {
-                    publishDirectoryResultIfActive(
-                        standaloneBooks = localStandaloneBooks,
-                        groups = immediateGroups
-                    )
-                    return
-                }
+            val scanSettings = BookManagementSettings(
+                scanDirectories = config.scanDirectories,
+                excludedDirectories = config.excludedDirectories,
+                supportedExtensions = config.supportedExtensions,
+                minFileSizeKb = config.minFileSizeKb
+            )
 
-                // SWR 或本地结果先行铺开，再后台刷新云端过期/新增目录
-                if (localStandaloneBooks.isNotEmpty() || immediateGroups.isNotEmpty()) {
-                    publishDirectoryResultIfActive(
-                        standaloneBooks = localStandaloneBooks,
-                        groups = immediateGroups
-                    )
-                }
-
-                _isCloudScanning.value = true
-                try {
-                    val baseCount = localStandaloneBooks.size + immediateGroups.sumOf { it.books.size }
-                    val streamPartialToUi = cachedCloudGroups.isEmpty()
-                    val report = cloudDirectoryScanner.scanBoundDirectories(
-                        directories = config.cloudScanDirectories,
-                        supportedExtensions = config.supportedExtensions,
-                        minFileSizeKb = config.minFileSizeKb,
-                        forceRefresh = forceCloudRefresh,
-                        onProgress = { cloudCount ->
-                            if (scanJob?.isActive == true && baseCount == 0) {
-                                selectionCoordinator.updateScanningProgress(cloudCount)
-                            }
-                        },
-                        onPartialBooks = if (streamPartialToUi) {
-                            { partialCloudBooks ->
-                                if (scanJob?.isActive == true) {
-                                    val partialGroups = localGroups + buildCloudGroups(partialCloudBooks)
-                                    if (localStandaloneBooks.isNotEmpty() || partialGroups.isNotEmpty()) {
-                                        selectionCoordinator.applyDirectoryScanResult(
-                                            DirectoryScanInternalStage.Ready(
-                                                standaloneBooks = localStandaloneBooks,
-                                                groups = partialGroups
-                                            )
-                                        )
-                                    }
+            coroutineScope {
+                val localDeferred = if (needsLocalScan) {
+                    async(Dispatchers.IO) {
+                        val scanned = try {
+                            bookLibraryService.scanCandidateFiles(
+                                settings = scanSettings,
+                                forceRefresh = forceRefresh,
+                            ) { count, _ ->
+                                if (scanJob?.isActive == true && !hasShownAnyContent) {
+                                    selectionCoordinator.updateScanningProgress(count)
                                 }
                             }
-                        } else {
-                            null
+                        } catch (_: SecurityException) {
+                            localHadRevokedPermission = true
+                            emptyList()
+                        } catch (_: StoragePermissionRevokedException) {
+                            localHadRevokedPermission = true
+                            emptyList()
                         }
-                    )
-
-                    currentCoroutineContext().ensureActive()
-
-                    val errorMessages = mutableMapOf<CloudServiceType, String>()
-                    var driveResolutionScopes: List<String>? = null
-                    for ((service, error) in report.errorsByService) {
-                        if (service == CloudServiceType.GoogleDrive && error is GoogleAuthResolutionRequiredException) {
-                            driveResolutionScopes = error.requiredScopes
-                        } else {
-                            errorMessages[service] = error.message ?: error.javaClass.simpleName
+                        currentCoroutineContext().ensureActive()
+                        val (standalone, groups) = buildLocalScanResult(scanned)
+                        synchronized(publishLock) {
+                            currentLocalStandalone = standalone
+                            currentLocalGroups = groups
+                        }
+                        if (standalone.isNotEmpty() || groups.isNotEmpty() || !needsCloudScan) {
+                            publishMergedSnapshot(noDirectoriesOnEmpty = !hasCloudDirs && localHadRevokedPermission)
                         }
                     }
-                    _pendingDriveAuthScopes.value = driveResolutionScopes
-                    _cloudScanErrors.value = errorMessages
-
-                    val freshCloudGroups = if (report.books.isNotEmpty()) {
-                        buildCloudGroups(report.books)
-                    } else {
-                        emptyList()
-                    }
-                    publishDirectoryResultIfActive(
-                        standaloneBooks = localStandaloneBooks,
-                        groups = localGroups + freshCloudGroups
-                    )
-                } finally {
-                    _isCloudScanning.value = false
+                } else {
+                    null
                 }
+
+                val cloudDeferred = if (needsCloudScan) {
+                    async(Dispatchers.IO) {
+                        _isCloudScanning.value = true
+                        try {
+                            val streamPartialToUi = initialCloudGroups.isEmpty()
+                            val report = cloudDirectoryScanner.scanBoundDirectories(
+                                directories = config.cloudScanDirectories,
+                                supportedExtensions = config.supportedExtensions,
+                                minFileSizeKb = config.minFileSizeKb,
+                                forceRefresh = forceRefresh,
+                                onProgress = { cloudCount ->
+                                    if (scanJob?.isActive == true && !hasShownAnyContent) {
+                                        selectionCoordinator.updateScanningProgress(cloudCount)
+                                    }
+                                },
+                                onPartialBooks = if (streamPartialToUi) {
+                                    { partialCloudBooks ->
+                                        if (scanJob?.isActive == true) {
+                                            val partialGroups = buildCloudGroups(partialCloudBooks)
+                                            synchronized(publishLock) {
+                                                currentCloudGroups = partialGroups
+                                            }
+                                            if (partialGroups.isNotEmpty()) {
+                                                publishMergedSnapshot()
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                }
+                            )
+
+                            currentCoroutineContext().ensureActive()
+
+                            val errorMessages = mutableMapOf<CloudServiceType, String>()
+                            var driveResolutionScopes: List<String>? = null
+                            for ((service, error) in report.errorsByService) {
+                                if (service == CloudServiceType.GoogleDrive && error is GoogleAuthResolutionRequiredException) {
+                                    driveResolutionScopes = error.requiredScopes
+                                } else {
+                                    errorMessages[service] = error.message ?: error.javaClass.simpleName
+                                }
+                            }
+                            _pendingDriveAuthScopes.value = driveResolutionScopes
+                            _cloudScanErrors.value = errorMessages
+
+                            val freshCloudGroups = if (report.books.isNotEmpty()) {
+                                buildCloudGroups(report.books)
+                            } else {
+                                emptyList()
+                            }
+                            synchronized(publishLock) {
+                                currentCloudGroups = freshCloudGroups
+                            }
+                        } finally {
+                            _isCloudScanning.value = false
+                        }
+                    }
+                } else {
+                    null
+                }
+
+                localDeferred?.await()
+                cloudDeferred?.await()
             }
+
+            currentCoroutineContext().ensureActive()
+            publishMergedSnapshot(noDirectoriesOnEmpty = !hasCloudDirs && localHadRevokedPermission)
         } catch (e: CancellationException) {
             _isCloudScanning.value = false
             throw e
@@ -1426,28 +1535,24 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         onCompleted()
     }
 
-    fun updateImportGroupByDirectory(enabled: Boolean) {
-        viewModelScope.launch {
-            bookManagementStore.updateImportGroupByDirectory(enabled)
-        }
+    private inline fun updateSettings(crossinline action: suspend () -> Unit) {
+        viewModelScope.launch { action() }
     }
 
-    fun updateImportSortBy(sortBy: ImportSortBy) {
-        viewModelScope.launch {
-            bookManagementStore.updateImportSortBy(sortBy)
-        }
+    fun updateImportGroupByDirectory(enabled: Boolean) = updateSettings {
+        bookManagementStore.updateImportGroupByDirectory(enabled)
     }
 
-    fun updateImportSortOrder(order: ImportSortOrder) {
-        viewModelScope.launch {
-            bookManagementStore.updateImportSortOrder(order)
-        }
+    fun updateImportSortBy(sortBy: ImportSortBy) = updateSettings {
+        bookManagementStore.updateImportSortBy(sortBy)
     }
 
-    fun updateHideImportedBooks(enabled: Boolean) {
-        viewModelScope.launch {
-            bookManagementStore.updateHideImportedBooks(enabled)
-        }
+    fun updateImportSortOrder(order: ImportSortOrder) = updateSettings {
+        bookManagementStore.updateImportSortOrder(order)
+    }
+
+    fun updateHideImportedBooks(enabled: Boolean) = updateSettings {
+        bookManagementStore.updateHideImportedBooks(enabled)
     }
 
     fun addScanDirectory(uri: Uri, onPermissionRevoked: () -> Unit = {}) {
@@ -1461,8 +1566,9 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             val alreadyConfigured = uriString in bookManagementStore.settingsState.value.scanDirectories
             bookManagementStore.addScanDirectory(uriString)
             _persistedUris.value = SafDirectoryPermissions.queryPersistedReadUris(app)
-            // Re-authorizing an already-saved folder leaves scanDirectories unchanged; nudge a local rescan.
+            // Re-authorizing an already-saved folder leaves scanDirectories unchanged; invalidate cache and rescan.
             if (alreadyConfigured) {
+                bookLibraryService.invalidateLocalScanCache()
                 _refreshTrigger.update { it + 1 }
             }
         }
@@ -1477,39 +1583,27 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun addCloudScanDirectory(directory: CloudScanDirectory) {
-        viewModelScope.launch {
-            bookManagementStore.addCloudScanDirectory(directory)
-        }
+    fun addCloudScanDirectory(directory: CloudScanDirectory) = updateSettings {
+        bookManagementStore.addCloudScanDirectory(directory)
     }
 
-    fun removeCloudScanDirectory(directoryId: String) {
-        viewModelScope.launch {
-            bookManagementStore.removeCloudScanDirectory(directoryId)
-        }
+    fun removeCloudScanDirectory(directoryId: String) = updateSettings {
+        bookManagementStore.removeCloudScanDirectory(directoryId)
     }
 
-    fun addExcludedDirectory(path: String) {
-        viewModelScope.launch {
-            bookManagementStore.addExcludedDirectory(path)
-        }
+    fun addExcludedDirectory(path: String) = updateSettings {
+        bookManagementStore.addExcludedDirectory(path)
     }
 
-    fun removeExcludedDirectory(path: String) {
-        viewModelScope.launch {
-            bookManagementStore.removeExcludedDirectory(path)
-        }
+    fun removeExcludedDirectory(path: String) = updateSettings {
+        bookManagementStore.removeExcludedDirectory(path)
     }
 
-    fun toggleExtension(ext: String) {
-        viewModelScope.launch {
-            bookManagementStore.toggleSupportedExtension(ext)
-        }
+    fun toggleExtension(ext: String) = updateSettings {
+        bookManagementStore.toggleSupportedExtension(ext)
     }
 
-    fun setMinFileSizeKb(sizeKb: Int) {
-        viewModelScope.launch {
-            bookManagementStore.updateMinFileSizeKb(sizeKb)
-        }
+    fun setMinFileSizeKb(sizeKb: Int) = updateSettings {
+        bookManagementStore.updateMinFileSizeKb(sizeKb)
     }
 }

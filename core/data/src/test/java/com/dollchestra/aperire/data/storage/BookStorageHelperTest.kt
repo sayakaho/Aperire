@@ -355,4 +355,25 @@ class BookStorageHelperTest {
         assertFalse(emptyStaging.exists())
         assertEquals("valid-cover", target.readText())
     }
+
+    @Test
+    fun writeNormalizedCoverWithHash_matchesFileHashAndCommitsWithoutReread() = withTempDir("cover-hash-stream") { tempDir ->
+        val pngBytes = createSolidImageBytes(300, 450, Color.rgb(35, 110, 190), Bitmap.CompressFormat.PNG)
+        val staging = File(tempDir, "streamed.webp.tmp")
+        val streamedHash = BookStorageHelper.writeNormalizedCoverWithHash(pngBytes, staging, maxDimensionPx = 600)
+        assertEquals(BookStorageHelper.computeCoverHash(staging), streamedHash)
+
+        val context = RuntimeEnvironment.getApplication()
+        val committed = BookStorageHelper.commitContentAddressedCoverWithStatus(
+            context = context,
+            stagingFile = staging,
+            precomputedHash = streamedHash,
+        )
+        assertNotNull(committed)
+        assertEquals(streamedHash, committed!!.coverHash)
+        assertFalse(staging.exists())
+        val finalFile = File(context.filesDir, committed.relativePath)
+        assertTrue(finalFile.isFile)
+        finalFile.delete()
+    }
 }

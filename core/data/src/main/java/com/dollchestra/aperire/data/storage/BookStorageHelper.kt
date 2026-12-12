@@ -30,6 +30,7 @@ import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.DigestOutputStream
 import java.security.MessageDigest
 
 data class CommittedCover(
@@ -107,10 +108,11 @@ object BookStorageHelper {
         return target
     }
 
-    fun computeCoverHash(bytes: ByteArray): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        return digest.take(COVER_HASH_BYTES).joinToString("") { "%02x".format(it) }
-    }
+    private fun formatCoverHash(digest: ByteArray): String =
+        digest.take(COVER_HASH_BYTES).joinToString("") { "%02x".format(it) }
+
+    fun computeCoverHash(bytes: ByteArray): String =
+        formatCoverHash(MessageDigest.getInstance("SHA-256").digest(bytes))
 
     fun computeCoverHash(file: File): String {
         val md = MessageDigest.getInstance("SHA-256")
@@ -122,18 +124,22 @@ object BookStorageHelper {
                 md.update(buffer, 0, read)
             }
         }
-        return md.digest().take(COVER_HASH_BYTES).joinToString("") { "%02x".format(it) }
+        return formatCoverHash(md.digest())
     }
 
     /**
-     * 将暂存封面按内容哈希原子提交到 `covers/{coverHash}.webp`，单次读取计算哈希并回报是否新落盘。
+     * 将暂存封面按内容哈希原子提交到 `covers/{coverHash}.webp`；传入已算好的 [precomputedHash] 时跳过磁盘重读。
      */
-    fun commitContentAddressedCoverWithStatus(context: Context, stagingFile: File): CommittedCover? {
+    fun commitContentAddressedCoverWithStatus(
+        context: Context,
+        stagingFile: File,
+        precomputedHash: String? = null,
+    ): CommittedCover? {
         if (!stagingFile.isFile || stagingFile.length() <= 0L) {
             stagingFile.delete()
             return null
         }
-        val coverHash = computeCoverHash(stagingFile)
+        val coverHash = precomputedHash?.takeIf(::isValidCoverHash) ?: computeCoverHash(stagingFile)
         val relativePath = resolveCoverRelativePathByHash(coverHash)
         val targetFile = File(context.filesDir, relativePath)
         if (targetFile.isFile && targetFile.length() > 0L) {
@@ -150,8 +156,13 @@ object BookStorageHelper {
     /**
      * 将暂存封面按内容哈希原子提交到 `covers/{coverHash}.webp`，天然去重且避免旧缓存脏读。
      */
-    fun commitContentAddressedCover(context: Context, stagingFile: File): Pair<String, String>? =
-        commitContentAddressedCoverWithStatus(context, stagingFile)?.let { it.coverHash to it.relativePath }
+    fun commitContentAddressedCover(
+        context: Context,
+        stagingFile: File,
+        precomputedHash: String? = null,
+    ): Pair<String, String>? =
+        commitContentAddressedCoverWithStatus(context, stagingFile, precomputedHash)
+            ?.let { it.coverHash to it.relativePath }
 
     /**
      * 将封面字节直接以内容寻址方式写入本地 `covers/{coverHash}.webp`（供备份恢复与云同步落盘）。
@@ -161,8 +172,8 @@ object BookStorageHelper {
         val coversDir = File(context.filesDir, COVERS_DIR).apply { mkdirs() }
         val stagingFile = File.createTempFile("cover_import_", TEMP_FILE_SUFFIX, coversDir)
         return try {
-            writeNormalizedCover(rawBytes, stagingFile)
-            commitContentAddressedCover(context, stagingFile)
+            val coverHash = writeNormalizedCoverWithHash(rawBytes, stagingFile)
+            commitContentAddressedCover(context, stagingFile, precomputedHash = coverHash)
         } finally {
             if (stagingFile.exists()) stagingFile.delete()
         }
@@ -193,18 +204,7 @@ object BookStorageHelper {
                     )
                 }
             }
-            val opaque = if (decoded.hasAlpha()) {
-                val flattened = createBitmap(decoded.width, decoded.height)
-                Canvas(flattened).apply {
-                    drawColor(Color.WHITE)
-                    drawBitmap(decoded, 0f, 0f, null)
-                }
-                flattened.setHasAlpha(false)
-                decoded.recycle()
-                flattened
-            } else {
-                decoded
-            }
+            val opaque = flattenToOpaqueBitmap(decoded)
             try {
                 java.io.ByteArrayOutputStream().use { out ->
                     if (opaque.compress(Bitmap.CompressFormat.WEBP_LOSSY, BACKUP_COVER_WEBP_QUALITY, out)) {
@@ -237,6 +237,15 @@ object BookStorageHelper {
         maxDimensionPx: Int = DEFAULT_COVER_MAX_DIMENSION_PX,
         quality: Int = DEFAULT_COVER_WEBP_QUALITY
     ) {
+        writeNormalizedCoverWithHash(source, outputFile, maxDimensionPx, quality)
+    }
+
+    fun writeNormalizedCoverWithHash(
+        source: ImageDecoder.Source,
+        outputFile: File,
+        maxDimensionPx: Int = DEFAULT_COVER_MAX_DIMENSION_PX,
+        quality: Int = DEFAULT_COVER_WEBP_QUALITY
+    ): String {
         val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.isMutableRequired = false
@@ -253,7 +262,7 @@ object BookStorageHelper {
         }
 
         val opaqueBitmap = flattenToOpaqueBitmap(decoded)
-        encodeOpaqueBitmapToWebp(opaqueBitmap, outputFile, quality)
+        return encodeOpaqueBitmapToWebpWithHash(opaqueBitmap, outputFile, quality)
     }
 
     /**
@@ -265,25 +274,40 @@ object BookStorageHelper {
         maxDimensionPx: Int = DEFAULT_COVER_MAX_DIMENSION_PX,
         quality: Int = DEFAULT_COVER_WEBP_QUALITY
     ) {
+        writeNormalizedCoverWithHash(rawBytes, outputFile, maxDimensionPx, quality)
+    }
+
+    /**
+     * 规范化原始封面字节落盘为 WebP 并同步返回内容哈希，避免提交阶段二次读盘计算哈希。
+     */
+    fun writeNormalizedCoverWithHash(
+        rawBytes: ByteArray,
+        outputFile: File,
+        maxDimensionPx: Int = DEFAULT_COVER_MAX_DIMENSION_PX,
+        quality: Int = DEFAULT_COVER_WEBP_QUALITY
+    ): String {
         if (rawBytes.isEmpty()) {
             throw IOException("Empty cover image bytes")
         }
-        when {
-            isLikelySvgBytes(rawBytes) -> writeSvgCover(rawBytes, outputFile, maxDimensionPx, quality)
-            isSimpleOpaqueLossyWebpWithinBounds(rawBytes, maxDimensionPx) -> writePassthroughWebpCover(rawBytes, outputFile)
+        return when {
+            isLikelySvgBytes(rawBytes) -> writeSvgCoverWithHash(rawBytes, outputFile, maxDimensionPx, quality)
+            isSimpleOpaqueLossyWebpWithinBounds(rawBytes, maxDimensionPx) -> {
+                writePassthroughWebpCover(rawBytes, outputFile)
+                computeCoverHash(rawBytes)
+            }
             else -> {
                 val source = ImageDecoder.createSource(ByteBuffer.wrap(rawBytes))
-                writeNormalizedCover(source, outputFile, maxDimensionPx, quality)
+                writeNormalizedCoverWithHash(source, outputFile, maxDimensionPx, quality)
             }
         }
     }
 
-    private fun writeSvgCover(
+    private fun writeSvgCoverWithHash(
         rawBytes: ByteArray,
         outputFile: File,
         maxDimensionPx: Int,
         quality: Int
-    ) {
+    ): String {
         val svgBitmap = decodeSvgBitmap(
             bytes = rawBytes,
             reqWidth = maxDimensionPx,
@@ -293,7 +317,7 @@ object BookStorageHelper {
             scaleMode = BitmapScaleMode.FIT,
             sharpenOnDownscale = false
         ) ?: throw IOException("Failed to decode SVG cover image")
-        encodeOpaqueBitmapToWebp(flattenToOpaqueBitmap(svgBitmap), outputFile, quality)
+        return encodeOpaqueBitmapToWebpWithHash(flattenToOpaqueBitmap(svgBitmap), outputFile, quality)
     }
 
     private fun writePassthroughWebpCover(rawBytes: ByteArray, outputFile: File) {
@@ -318,15 +342,21 @@ object BookStorageHelper {
         return flattened
     }
 
-    private fun encodeOpaqueBitmapToWebp(opaqueBitmap: Bitmap, outputFile: File, quality: Int) {
+    private fun encodeOpaqueBitmapToWebpWithHash(
+        opaqueBitmap: Bitmap,
+        outputFile: File,
+        quality: Int
+    ): String {
+        val md = MessageDigest.getInstance("SHA-256")
         try {
             outputFile.parentFile?.mkdirs()
-            val encoded = FileOutputStream(outputFile).use { out ->
+            val encoded = DigestOutputStream(FileOutputStream(outputFile), md).use { out ->
                 opaqueBitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, quality, out)
             }
             if (!encoded || !outputFile.isFile || outputFile.length() <= 0L) {
                 throw IOException("Failed to encode normalized cover WebP")
             }
+            return formatCoverHash(md.digest())
         } finally {
             if (!opaqueBitmap.isRecycled) {
                 opaqueBitmap.recycle()

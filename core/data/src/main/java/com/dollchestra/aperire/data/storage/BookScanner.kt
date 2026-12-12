@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.data.storage
 
 import android.content.Context
+import android.database.Cursor
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.DocumentsContract
@@ -9,9 +10,16 @@ import androidx.core.net.toUri
 import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
 import com.dollchestra.aperire.domain.book.decodePercentUtf8
 import com.dollchestra.aperire.domain.library.BookManagementSettings
-import java.util.ArrayDeque
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 private data class NormalizedExclusion(
     val exact: String,
@@ -31,6 +39,7 @@ class BookScanner(private val context: Context) {
     companion object {
         private const val TAG = "BookScanner"
         private const val PROGRESS_EMIT_INTERVAL_MS = 100L
+        private const val MAX_CONCURRENT_DIRECTORY_QUERIES = 4
         private val SCAN_PROJECTION = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -100,106 +109,199 @@ class BookScanner(private val context: Context) {
         }
     }
 
+    private data class DirQueryTask(
+        val dirUriString: String,
+        val treeUri: Uri,
+        val docId: String,
+        val dirName: String,
+    )
+
+    private data class DirQueryBatch(
+        val files: List<ScannedFile>,
+        val subDirs: List<DirQueryTask>,
+    )
+
     suspend fun scan(
         settings: BookManagementSettings,
         onProgress: ((scannedCount: Int, currentDir: String) -> Unit)? = null
+    ): List<ScannedFile> = scanDirectories(
+        scanDirectories = settings.scanDirectories,
+        excludedDirectories = settings.excludedDirectories,
+        extensions = settings.supportedExtensions,
+        minFileSizeKb = settings.minFileSizeKb,
+        onProgress = onProgress,
+    )
+
+    private class ScanContext(
+        val excludedExclusions: List<NormalizedExclusion>,
+        val normalizedExtensions: Set<String>,
+        val minSizeBytes: Long,
+        val scannedCounter: AtomicInteger = AtomicInteger(0),
+        val lastProgressEmitAt: AtomicLong = AtomicLong(0L),
+        val lastEmittedCount: AtomicInteger = AtomicInteger(0),
+        val onProgress: ((scannedCount: Int, currentDir: String) -> Unit)? = null,
+    ) {
+        fun recordMatchedFile(dirName: String) {
+            val count = scannedCounter.incrementAndGet()
+            val callback = onProgress ?: return
+            val now = SystemClock.uptimeMillis()
+            val prev = lastProgressEmitAt.get()
+            if (now - prev >= PROGRESS_EMIT_INTERVAL_MS && lastProgressEmitAt.compareAndSet(prev, now)) {
+                lastEmittedCount.set(count)
+                callback.invoke(count, dirName)
+            }
+        }
+    }
+
+    suspend fun scanDirectories(
+        scanDirectories: List<String>,
+        excludedDirectories: List<String>,
+        extensions: Set<String>,
+        minFileSizeKb: Int = 0,
+        onProgress: ((scannedCount: Int, currentDir: String) -> Unit)? = null
     ): List<ScannedFile> {
-        val results = mutableListOf<ScannedFile>()
-        val minSizeBytes = settings.minFileSizeKb * 1024L
-        val extensions = settings.supportedExtensions.map { it.lowercase() }.toSet()
-        val excludedUris = settings.excludedDirectories.toSet()
+        val excludedUris = excludedDirectories.toSet()
         val excludedExclusions = compileExclusions(
-            settings.excludedDirectories
+            excludedDirectories
                 .map { extractDocumentId(it) }
                 .filter { it.isNotEmpty() }
                 .toSet()
         )
+        val scanContext = ScanContext(
+            excludedExclusions = excludedExclusions,
+            normalizedExtensions = extensions.mapTo(HashSet(extensions.size)) { it.lowercase() },
+            minSizeBytes = minFileSizeKb.coerceAtLeast(0) * 1024L,
+            onProgress = onProgress,
+        )
 
-        var lastProgressEmitTime = 0L
-        var lastEmittedCount = 0
-
-        Log.d(TAG, "Starting scan with ${settings.scanDirectories.size} directories, minSize: ${settings.minFileSizeKb}KB, extensions: $extensions")
-
-        val isMultiDir = settings.scanDirectories.size > 1
-        for (dirUriString in settings.scanDirectories) {
+        val isMultiDir = scanDirectories.size > 1
+        var currentLevel = ArrayList<DirQueryTask>(scanDirectories.size)
+        for (dirUriString in scanDirectories) {
             if (dirUriString in excludedUris) continue
             val treeUri = dirUriString.toUri()
             val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }
                 .getOrNull() ?: extractDocumentId(dirUriString)
             if (rootDocId.isEmpty() || isExcludedCompiled(rootDocId, excludedExclusions)) continue
-
             val baseDirName = if (isMultiDir) extractDirectoryDisplayName(dirUriString) else ""
-            val queue = ArrayDeque<Pair<String, String>>()
-            queue.add(rootDocId to baseDirName)
+            currentLevel.add(DirQueryTask(dirUriString, treeUri, rootDocId, baseDirName))
+        }
+        if (currentLevel.isEmpty()) return emptyList()
 
-            while (queue.isNotEmpty()) {
-                currentCoroutineContext().ensureActive()
-                val (currentDocId, currentDirName) = queue.poll() ?: break
-                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, currentDocId)
+        val results = ArrayList<ScannedFile>()
+        val semaphore = Semaphore(MAX_CONCURRENT_DIRECTORY_QUERIES)
 
-                try {
-                    context.contentResolver.query(
-                        childrenUri,
-                        SCAN_PROJECTION,
-                        null,
-                        null,
-                        null
-                    )?.use { cursor ->
-                        val idIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                        val nameIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                        val mimeIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                        val sizeIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-                        val lastModifiedIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-
-                        while (cursor.moveToNext()) {
-                            val docId = cursor.getString(idIndex) ?: continue
-                            val name = cursor.getString(nameIndex) ?: continue
-                            val mime = cursor.getString(mimeIndex)
-                            val size = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else 0L
-                            val lastModified = if (lastModifiedIndex >= 0 && !cursor.isNull(lastModifiedIndex)) cursor.getLong(lastModifiedIndex) else 0L
-
-                            if (isExcludedCompiled(docId, excludedExclusions)) continue
-
-                            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                                val subDirName = if (currentDirName.isEmpty()) name else "$currentDirName/$name"
-                                queue.add(docId to subDirName)
-                            } else {
-                                val ext = name.substringAfterLast('.', "").lowercase()
-                                if (ext in extensions && size >= minSizeBytes) {
-                                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                                    results.add(
-                                        ScannedFile(
-                                            uri = docUri,
-                                            name = name,
-                                            size = size,
-                                            directoryName = currentDirName,
-                                            lastModified = lastModified
-                                        )
-                                    )
-                                    val now = SystemClock.uptimeMillis()
-                                    if (now - lastProgressEmitTime >= PROGRESS_EMIT_INTERVAL_MS) {
-                                        lastProgressEmitTime = now
-                                        lastEmittedCount = results.size
-                                        onProgress?.invoke(results.size, currentDirName)
-                                    }
-                                }
+        while (currentLevel.isNotEmpty()) {
+            currentCoroutineContext().ensureActive()
+            val batches = if (currentLevel.size == 1) {
+                listOf(queryDirectoryChildren(currentLevel[0], scanContext))
+            } else {
+                coroutineScope {
+                    currentLevel.map { task ->
+                        async(Dispatchers.IO) {
+                            semaphore.withPermit {
+                                currentCoroutineContext().ensureActive()
+                                queryDirectoryChildren(task, scanContext)
                             }
                         }
-                    }
-                } catch (e: SecurityException) {
-                    Log.e(TAG, "SAF permission denied for directory: $dirUriString (currentDocId: $currentDocId)", e)
-                    throw StoragePermissionRevokedException(dirUriString, e)
-                } catch (e: Exception) {
-                    Log.e(TAG, "Unexpected error querying children for: $dirUriString", e)
-                    throw e
+                    }.awaitAll()
                 }
             }
+
+            val nextLevel = ArrayList<DirQueryTask>()
+            for (batch in batches) {
+                results.addAll(batch.files)
+                nextLevel.addAll(batch.subDirs)
+            }
+            currentLevel = nextLevel
         }
-        if (lastEmittedCount != results.size) {
+
+        if (scanContext.lastEmittedCount.get() != results.size) {
             onProgress?.invoke(results.size, "")
         }
-        Log.d(TAG, "Scan finished. Found ${results.size} files matching criteria.")
         return results
+    }
+
+    private fun queryDirectoryChildren(
+        task: DirQueryTask,
+        scanContext: ScanContext,
+    ): DirQueryBatch {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(task.treeUri, task.docId)
+        val files = ArrayList<ScannedFile>()
+        val subDirs = ArrayList<DirQueryTask>()
+
+        try {
+            context.contentResolver.query(childrenUri, SCAN_PROJECTION, null, null, null)?.use { cursor ->
+                collectCursorEntries(cursor, task, scanContext, files, subDirs)
+            }
+        } catch (e: SecurityException) {
+            Log.e(TAG, "SAF permission denied for directory: ${task.dirUriString} (currentDocId: ${task.docId})", e)
+            throw StoragePermissionRevokedException(task.dirUriString, e)
+        } catch (e: Exception) {
+            Log.e(TAG, "Unexpected error querying children for: ${task.dirUriString}", e)
+            throw e
+        }
+
+        return DirQueryBatch(files = files, subDirs = subDirs)
+    }
+
+    private fun collectCursorEntries(
+        cursor: Cursor,
+        task: DirQueryTask,
+        scanContext: ScanContext,
+        files: MutableList<ScannedFile>,
+        subDirs: MutableList<DirQueryTask>,
+    ) {
+        val idIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+        val nameIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val mimeIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+        val sizeIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+        val lastModifiedIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+
+        while (cursor.moveToNext()) {
+            val docId = cursor.getString(idIndex) ?: continue
+            val name = cursor.getString(nameIndex) ?: continue
+            if (isExcludedCompiled(docId, scanContext.excludedExclusions)) continue
+
+            if (cursor.getString(mimeIndex) == DocumentsContract.Document.MIME_TYPE_DIR) {
+                val subDirName = if (task.dirName.isEmpty()) name else "${task.dirName}/$name"
+                subDirs.add(DirQueryTask(task.dirUriString, task.treeUri, docId, subDirName))
+                continue
+            }
+
+            val size = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else 0L
+            val ext = name.substringAfterLast('.', "").lowercase()
+            if (ext !in scanContext.normalizedExtensions || size < scanContext.minSizeBytes) continue
+
+            val lastModified = if (lastModifiedIndex >= 0 && !cursor.isNull(lastModifiedIndex)) {
+                cursor.getLong(lastModifiedIndex)
+            } else {
+                0L
+            }
+            files.add(
+                ScannedFile(
+                    uri = DocumentsContract.buildDocumentUriUsingTree(task.treeUri, docId),
+                    name = name,
+                    size = size,
+                    directoryName = task.dirName,
+                    lastModified = lastModified
+                )
+            )
+            scanContext.recordMatchedFile(task.dirName)
+        }
+    }
+}
+
+fun filterScannedFiles(
+    files: List<ScannedFile>,
+    supportedExtensions: Set<String>,
+    minFileSizeKb: Int,
+): List<ScannedFile> {
+    if (files.isEmpty()) return emptyList()
+    val minSizeBytes = minFileSizeKb.coerceAtLeast(0) * 1024L
+    val normalizedExtensions = supportedExtensions.mapTo(HashSet(supportedExtensions.size)) { it.lowercase() }
+    return files.filter { file ->
+        val ext = file.name.substringAfterLast('.', "").lowercase()
+        ext in normalizedExtensions && file.size >= minSizeBytes
     }
 }
 

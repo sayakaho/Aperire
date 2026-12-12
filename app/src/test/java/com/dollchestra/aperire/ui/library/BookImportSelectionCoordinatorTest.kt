@@ -198,4 +198,33 @@ class BookImportSelectionCoordinatorTest {
         assertTrue(importedFirst.isAlreadyInBookshelf)
         assertFalse(importedFirst.isSelectable)
     }
+
+    @Test
+    fun transferStatusOverlays_ignoreProgressTicksWhileProgressMapTracksLatestValues() {
+        val src = CloudImportSource(CloudServiceType.WebDAV, "/Books/large.epub", "/Books/large.epub")
+        val tick1 = CloudTransferSnapshot(
+            tasks = listOf(
+                CloudTransferTask(
+                    taskId = "dl_1",
+                    direction = CloudTransferDirection.Download,
+                    fileName = "large.epub",
+                    displayTitle = "large",
+                    serviceType = CloudServiceType.WebDAV,
+                    source = src,
+                    totalBytes = 1000L,
+                    transferredBytes = 100L,
+                    status = CloudTransferStatus.Downloading,
+                    updatedAtMillis = 100L,
+                )
+            )
+        )
+        val tick2 = tick1.copy(
+            tasks = listOf(tick1.tasks.first().copy(transferredBytes = 750L, updatedAtMillis = 200L))
+        )
+
+        assertEquals(buildCloudTransferStatusOverlays(tick1), buildCloudTransferStatusOverlays(tick2))
+        assertNull(buildCloudTransferStatusOverlays(tick2)[src.canonicalUri]?.progress)
+        assertEquals(0.1f, buildCloudTransferProgressMap(tick1)[src.canonicalUri]!!, 0.0001f)
+        assertEquals(0.75f, buildCloudTransferProgressMap(tick2)[src.canonicalUri]!!, 0.0001f)
+    }
 }

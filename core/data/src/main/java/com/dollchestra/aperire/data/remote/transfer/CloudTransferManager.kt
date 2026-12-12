@@ -91,7 +91,7 @@ class CloudTransferManager(
     companion object {
         private const val TAG = "CloudTransferManager"
         private const val MAX_CONCURRENT_TRANSFERS = 2
-        private const val LOCAL_IMPORT_MICRO_BATCH_SIZE = 16
+        private const val LOCAL_IMPORT_MICRO_BATCH_SIZE = 32
         private const val LEGACY_CACHE_DIR = "cloud_imports"
         private const val PROGRESS_PERSIST_INTERVAL_MS = 800L
     }
@@ -225,45 +225,64 @@ class CloudTransferManager(
         return resultTaskId
     }
 
+    private class TaskKeyLookup<K>(
+        val unfinished: HashMap<K, CloudTransferTask>,
+        val retryable: HashMap<K, CloudTransferTask>,
+    )
+
+    private inline fun <K> buildTaskKeyLookupLocked(
+        direction: CloudTransferDirection,
+        keyOf: (CloudTransferTask) -> K?,
+    ): TaskKeyLookup<K> {
+        val unfinished = HashMap<K, CloudTransferTask>()
+        val retryable = HashMap<K, CloudTransferTask>()
+        for (task in tasksById.values) {
+            if (task.direction != direction) continue
+            val key = keyOf(task) ?: continue
+            if (task.status.isUnfinished) {
+                unfinished.putIfAbsent(key, task)
+            } else if (task.status == CloudTransferStatus.Failed || task.status == CloudTransferStatus.Cancelled) {
+                retryable[key] = task
+            }
+        }
+        return TaskKeyLookup(unfinished = unfinished, retryable = retryable)
+    }
+
     fun enqueueDownloads(requests: List<CloudDownloadRequest>) {
         if (requests.isEmpty()) return
-        val toLaunch = mutableListOf<String>()
+        val toLaunch = ArrayList<String>(requests.size)
         val now = System.currentTimeMillis()
 
         synchronized(stateLock) {
             resetCompletedBatchIfIdleLocked()
+            val lookup = buildTaskKeyLookupLocked(CloudTransferDirection.Download) { it.source?.canonicalUri }
 
             for (request in requests) {
-                val existingUnfinished = tasksById.values.firstOrNull {
-                    it.direction == CloudTransferDirection.Download &&
-                        it.source?.canonicalUri == request.source.canonicalUri &&
-                        it.status.isUnfinished
-                }
+                val key = request.source.canonicalUri
+                val existingUnfinished = lookup.unfinished[key]
                 if (existingUnfinished != null) {
                     if (existingUnfinished.status == CloudTransferStatus.Paused) {
                         pausedTaskIds.remove(existingUnfinished.taskId)
-                        tasksById[existingUnfinished.taskId] = existingUnfinished.copy(
+                        val resumed = existingUnfinished.copy(
                             status = CloudTransferStatus.Queued,
                             targetCategoryIds = request.targetCategoryIds.distinct(),
                             errorMessage = null,
                             updatedAtMillis = now
                         )
-                        activeBatchTaskIds.add(existingUnfinished.taskId)
-                        toLaunch.add(existingUnfinished.taskId)
+                        tasksById[resumed.taskId] = resumed
+                        lookup.unfinished[key] = resumed
+                        activeBatchTaskIds.add(resumed.taskId)
+                        toLaunch.add(resumed.taskId)
                     }
                     continue
                 }
 
-                val existingRetryable = tasksById.values.lastOrNull {
-                    it.direction == CloudTransferDirection.Download &&
-                        it.source?.canonicalUri == request.source.canonicalUri &&
-                        (it.status == CloudTransferStatus.Failed || it.status == CloudTransferStatus.Cancelled)
-                }
+                val existingRetryable = lookup.retryable.remove(key)
                 if (existingRetryable != null) {
                     pausedTaskIds.remove(existingRetryable.taskId)
                     val partFile = partFileFor(existingRetryable.taskId)
                     val diskBytes = if (partFile.isFile) partFile.length().coerceAtLeast(0L) else 0L
-                    tasksById[existingRetryable.taskId] = existingRetryable.copy(
+                    val retried = existingRetryable.copy(
                         totalBytes = request.fileSize.takeIf { it > 0L } ?: existingRetryable.totalBytes,
                         transferredBytes = diskBytes,
                         status = CloudTransferStatus.Queued,
@@ -271,8 +290,10 @@ class CloudTransferManager(
                         errorMessage = null,
                         updatedAtMillis = now
                     )
-                    activeBatchTaskIds.add(existingRetryable.taskId)
-                    toLaunch.add(existingRetryable.taskId)
+                    tasksById[retried.taskId] = retried
+                    lookup.unfinished[key] = retried
+                    activeBatchTaskIds.add(retried.taskId)
+                    toLaunch.add(retried.taskId)
                     clearErrorFlagIfNoFailedLocked()
                     continue
                 }
@@ -295,6 +316,7 @@ class CloudTransferManager(
                     updatedAtMillis = now,
                 )
                 tasksById[taskId] = task
+                lookup.unfinished[key] = task
                 activeBatchTaskIds.add(taskId)
                 toLaunch.add(taskId)
             }
@@ -306,65 +328,43 @@ class CloudTransferManager(
 
     fun enqueueUploads(requests: List<CloudUploadRequest>): Int {
         if (requests.isEmpty()) return 0
-        val toLaunch = mutableListOf<String>()
+        val toLaunch = ArrayList<String>(requests.size)
         val now = System.currentTimeMillis()
         var acceptedCount = 0
 
         synchronized(stateLock) {
             resetCompletedBatchIfIdleLocked()
+            val lookup = buildTaskKeyLookupLocked(CloudTransferDirection.Upload) { it.bookId }
 
             for (request in requests) {
                 val safeFileName = sanitizeUploadFileName(request.fileName, request.displayTitle)
-                val existingUnfinished = tasksById.values.firstOrNull {
-                    it.direction == CloudTransferDirection.Upload &&
-                        it.bookId == request.bookId &&
-                        it.status.isUnfinished
-                }
-                if (existingUnfinished != null) {
-                    if (existingUnfinished.status == CloudTransferStatus.Paused) {
-                        pausedTaskIds.remove(existingUnfinished.taskId)
-                        tasksById[existingUnfinished.taskId] = existingUnfinished.copy(
-                            fileName = safeFileName,
-                            displayTitle = request.displayTitle.ifBlank { existingUnfinished.displayTitle },
-                            serviceType = request.destination.serviceType,
-                            uploadDestination = request.destination,
-                            localFileUri = request.localFileUri,
-                            totalBytes = request.fileSize.takeIf { it > 0L } ?: existingUnfinished.totalBytes,
-                            transferredBytes = 0L,
-                            status = CloudTransferStatus.Queued,
-                            errorMessage = null,
-                            updatedAtMillis = now
-                        )
-                        activeBatchTaskIds.add(existingUnfinished.taskId)
-                        toLaunch.add(existingUnfinished.taskId)
-                        acceptedCount += 1
-                    }
+                val key = request.bookId
+                val existingUnfinished = lookup.unfinished[key]
+                if (existingUnfinished != null && existingUnfinished.status != CloudTransferStatus.Paused) {
                     continue
                 }
-
-                val existingRetryable = tasksById.values.lastOrNull {
-                    it.direction == CloudTransferDirection.Upload &&
-                        it.bookId == request.bookId &&
-                        (it.status == CloudTransferStatus.Failed || it.status == CloudTransferStatus.Cancelled)
-                }
-                if (existingRetryable != null) {
-                    pausedTaskIds.remove(existingRetryable.taskId)
-                    tasksById[existingRetryable.taskId] = existingRetryable.copy(
+                val reusable = existingUnfinished ?: lookup.retryable.remove(key)
+                if (reusable != null) {
+                    val wasRetryable = reusable.status != CloudTransferStatus.Paused
+                    pausedTaskIds.remove(reusable.taskId)
+                    val updated = reusable.copy(
                         fileName = safeFileName,
-                        displayTitle = request.displayTitle.ifBlank { existingRetryable.displayTitle },
+                        displayTitle = request.displayTitle.ifBlank { reusable.displayTitle },
                         serviceType = request.destination.serviceType,
                         source = null,
                         uploadDestination = request.destination,
                         localFileUri = request.localFileUri,
-                        totalBytes = request.fileSize.takeIf { it > 0L } ?: existingRetryable.totalBytes,
+                        totalBytes = request.fileSize.takeIf { it > 0L } ?: reusable.totalBytes,
                         transferredBytes = 0L,
                         status = CloudTransferStatus.Queued,
                         errorMessage = null,
                         updatedAtMillis = now
                     )
-                    activeBatchTaskIds.add(existingRetryable.taskId)
-                    toLaunch.add(existingRetryable.taskId)
-                    clearErrorFlagIfNoFailedLocked()
+                    tasksById[updated.taskId] = updated
+                    lookup.unfinished[key] = updated
+                    activeBatchTaskIds.add(updated.taskId)
+                    toLaunch.add(updated.taskId)
+                    if (wasRetryable) clearErrorFlagIfNoFailedLocked()
                     acceptedCount += 1
                     continue
                 }
@@ -388,6 +388,7 @@ class CloudTransferManager(
                     updatedAtMillis = now,
                 )
                 tasksById[taskId] = task
+                lookup.unfinished[key] = task
                 activeBatchTaskIds.add(taskId)
                 toLaunch.add(taskId)
                 acceptedCount += 1
@@ -406,25 +407,19 @@ class CloudTransferManager(
 
         synchronized(stateLock) {
             resetCompletedBatchIfIdleLocked()
+            val lookup = buildTaskKeyLookupLocked(CloudTransferDirection.LocalImport) { it.localFileUri }
 
             for (request in requests) {
-                val existingUnfinished = tasksById.values.firstOrNull {
-                    it.direction == CloudTransferDirection.LocalImport &&
-                        it.localFileUri == request.uriString &&
-                        it.status.isUnfinished
-                }
+                val key = request.uriString
+                val existingUnfinished = lookup.unfinished[key]
                 if (existingUnfinished != null && existingUnfinished.status != CloudTransferStatus.Paused) {
                     continue
                 }
-                val reusable = existingUnfinished ?: tasksById.values.lastOrNull {
-                    it.direction == CloudTransferDirection.LocalImport &&
-                        it.localFileUri == request.uriString &&
-                        (it.status == CloudTransferStatus.Failed || it.status == CloudTransferStatus.Cancelled)
-                }
+                val reusable = existingUnfinished ?: lookup.retryable.remove(key)
                 if (reusable != null) {
                     val wasRetryable = reusable.status != CloudTransferStatus.Paused
                     pausedTaskIds.remove(reusable.taskId)
-                    tasksById[reusable.taskId] = reusable.copy(
+                    val updated = reusable.copy(
                         fileName = request.fileName,
                         displayTitle = request.displayTitle.ifBlank { reusable.displayTitle },
                         knownLastModified = request.knownLastModified.takeIf { it > 0L }
@@ -437,7 +432,9 @@ class CloudTransferManager(
                         errorMessage = null,
                         updatedAtMillis = now
                     )
-                    activeBatchTaskIds.add(reusable.taskId)
+                    tasksById[updated.taskId] = updated
+                    lookup.unfinished[key] = updated
+                    activeBatchTaskIds.add(updated.taskId)
                     if (wasRetryable) clearErrorFlagIfNoFailedLocked()
                     acceptedCount += 1
                     continue
@@ -463,6 +460,7 @@ class CloudTransferManager(
                     updatedAtMillis = now,
                 )
                 tasksById[taskId] = task
+                lookup.unfinished[key] = task
                 activeBatchTaskIds.add(taskId)
                 acceptedCount += 1
             }
@@ -475,28 +473,47 @@ class CloudTransferManager(
         return acceptedCount
     }
 
+    private fun isPausable(status: CloudTransferStatus): Boolean =
+        status == CloudTransferStatus.Queued ||
+            status == CloudTransferStatus.Downloading ||
+            status == CloudTransferStatus.Uploading
+
+    private fun pauseTaskLocked(task: CloudTransferTask, now: Long): Job? {
+        pausedTaskIds.add(task.taskId)
+        tasksById[task.taskId] = task.copy(
+            status = CloudTransferStatus.Paused,
+            transferredBytes = if (task.direction == CloudTransferDirection.Download) task.transferredBytes else 0L,
+            updatedAtMillis = now
+        )
+        return activeJobs.remove(task.taskId)
+    }
+
+    private fun requeueTaskLocked(
+        task: CloudTransferTask,
+        now: Long,
+        preserveNonDownloadBytes: Boolean,
+    ) {
+        pausedTaskIds.remove(task.taskId)
+        tasksById[task.taskId] = task.copy(
+            status = CloudTransferStatus.Queued,
+            transferredBytes = if (preserveNonDownloadBytes || task.direction == CloudTransferDirection.Download) {
+                task.transferredBytes
+            } else {
+                0L
+            },
+            errorMessage = null,
+            updatedAtMillis = now
+        )
+        activeBatchTaskIds.add(task.taskId)
+    }
+
     fun pauseTask(taskId: String) {
-        val jobToCancel: Job?
-        synchronized(stateLock) {
+        val jobToCancel = synchronized(stateLock) {
             val current = tasksById[taskId] ?: return
-            if (current.status != CloudTransferStatus.Queued &&
-                current.status != CloudTransferStatus.Downloading &&
-                current.status != CloudTransferStatus.Uploading
-            ) {
-                return
-            }
-            pausedTaskIds.add(taskId)
-            tasksById[taskId] = current.copy(
-                status = CloudTransferStatus.Paused,
-                transferredBytes = if (current.direction == CloudTransferDirection.Download) {
-                    current.transferredBytes
-                } else {
-                    0L
-                },
-                updatedAtMillis = System.currentTimeMillis()
-            )
-            jobToCancel = activeJobs.remove(taskId)
+            if (!isPausable(current.status)) return
+            val job = pauseTaskLocked(current, System.currentTimeMillis())
             publishLocked()
+            job
         }
         jobToCancel?.cancel()
     }
@@ -505,22 +522,9 @@ class CloudTransferManager(
         val jobsToCancel = mutableListOf<Job>()
         val now = System.currentTimeMillis()
         synchronized(stateLock) {
-            for ((taskId, task) in tasksById) {
-                if (task.status == CloudTransferStatus.Queued ||
-                    task.status == CloudTransferStatus.Downloading ||
-                    task.status == CloudTransferStatus.Uploading
-                ) {
-                    pausedTaskIds.add(taskId)
-                    tasksById[taskId] = task.copy(
-                        status = CloudTransferStatus.Paused,
-                        transferredBytes = if (task.direction == CloudTransferDirection.Download) {
-                            task.transferredBytes
-                        } else {
-                            0L
-                        },
-                        updatedAtMillis = now
-                    )
-                    activeJobs.remove(taskId)?.let(jobsToCancel::add)
+            for (task in tasksById.values) {
+                if (isPausable(task.status)) {
+                    pauseTaskLocked(task, now)?.let(jobsToCancel::add)
                 }
             }
             publishLocked()
@@ -532,13 +536,7 @@ class CloudTransferManager(
         val shouldLaunch = synchronized(stateLock) {
             val current = tasksById[taskId] ?: return
             if (current.status != CloudTransferStatus.Paused) return
-            pausedTaskIds.remove(taskId)
-            tasksById[taskId] = current.copy(
-                status = CloudTransferStatus.Queued,
-                errorMessage = null,
-                updatedAtMillis = System.currentTimeMillis()
-            )
-            activeBatchTaskIds.add(taskId)
+            requeueTaskLocked(current, System.currentTimeMillis(), preserveNonDownloadBytes = true)
             publishLocked()
             true
         }
@@ -549,16 +547,10 @@ class CloudTransferManager(
         val toLaunch = mutableListOf<String>()
         val now = System.currentTimeMillis()
         synchronized(stateLock) {
-            for ((taskId, task) in tasksById) {
+            for (task in tasksById.values) {
                 if (task.status == CloudTransferStatus.Paused) {
-                    pausedTaskIds.remove(taskId)
-                    tasksById[taskId] = task.copy(
-                        status = CloudTransferStatus.Queued,
-                        errorMessage = null,
-                        updatedAtMillis = now
-                    )
-                    activeBatchTaskIds.add(taskId)
-                    toLaunch.add(taskId)
+                    requeueTaskLocked(task, now, preserveNonDownloadBytes = true)
+                    toLaunch.add(task.taskId)
                 }
             }
             publishLocked()
@@ -624,18 +616,7 @@ class CloudTransferManager(
                 return
             }
             resetCompletedBatchIfIdleLocked()
-            pausedTaskIds.remove(taskId)
-            tasksById[taskId] = current.copy(
-                status = CloudTransferStatus.Queued,
-                transferredBytes = if (current.direction == CloudTransferDirection.Download) {
-                    current.transferredBytes
-                } else {
-                    0L
-                },
-                errorMessage = null,
-                updatedAtMillis = System.currentTimeMillis()
-            )
-            activeBatchTaskIds.add(taskId)
+            requeueTaskLocked(current, System.currentTimeMillis(), preserveNonDownloadBytes = false)
             clearErrorFlagIfNoFailedLocked()
             publishLocked()
             true
@@ -648,21 +629,10 @@ class CloudTransferManager(
         val now = System.currentTimeMillis()
         synchronized(stateLock) {
             resetCompletedBatchIfIdleLocked()
-            for ((taskId, task) in tasksById) {
+            for (task in tasksById.values) {
                 if (task.status == CloudTransferStatus.Failed) {
-                    pausedTaskIds.remove(taskId)
-                    tasksById[taskId] = task.copy(
-                        status = CloudTransferStatus.Queued,
-                        transferredBytes = if (task.direction == CloudTransferDirection.Download) {
-                            task.transferredBytes
-                        } else {
-                            0L
-                        },
-                        errorMessage = null,
-                        updatedAtMillis = now
-                    )
-                    activeBatchTaskIds.add(taskId)
-                    toLaunch.add(taskId)
+                    requeueTaskLocked(task, now, preserveNonDownloadBytes = false)
+                    toLaunch.add(task.taskId)
                 }
             }
             hasUnacknowledgedErrors = false
@@ -688,13 +658,16 @@ class CloudTransferManager(
         if (shouldDeletePart) partFileFor(taskId).delete()
     }
 
-    fun clearCompleted() {
+    private inline fun removeTasksWhere(
+        afterRemoveLocked: () -> Unit,
+        predicate: (CloudTransferTask) -> Boolean,
+    ) {
         val removedDownloadIds = mutableListOf<String>()
         synchronized(stateLock) {
             val iterator = tasksById.entries.iterator()
             while (iterator.hasNext()) {
                 val (id, task) = iterator.next()
-                if (task.status == CloudTransferStatus.Completed || task.status == CloudTransferStatus.Cancelled) {
+                if (predicate(task)) {
                     iterator.remove()
                     activeBatchTaskIds.remove(id)
                     if (task.direction == CloudTransferDirection.Download) {
@@ -702,31 +675,21 @@ class CloudTransferManager(
                     }
                 }
             }
-            acknowledgedCompletionToken = batchCompletionToken
+            afterRemoveLocked()
             publishLocked()
         }
         removedDownloadIds.forEach { partFileFor(it).delete() }
     }
 
-    fun clearFailed() {
-        val removedDownloadIds = mutableListOf<String>()
-        synchronized(stateLock) {
-            val iterator = tasksById.entries.iterator()
-            while (iterator.hasNext()) {
-                val (id, task) = iterator.next()
-                if (task.status == CloudTransferStatus.Failed) {
-                    iterator.remove()
-                    activeBatchTaskIds.remove(id)
-                    if (task.direction == CloudTransferDirection.Download) {
-                        removedDownloadIds.add(id)
-                    }
-                }
-            }
-            hasUnacknowledgedErrors = false
-            publishLocked()
-        }
-        removedDownloadIds.forEach { partFileFor(it).delete() }
-    }
+    fun clearCompleted() = removeTasksWhere(
+        afterRemoveLocked = { acknowledgedCompletionToken = batchCompletionToken },
+        predicate = { it.status == CloudTransferStatus.Completed || it.status == CloudTransferStatus.Cancelled },
+    )
+
+    fun clearFailed() = removeTasksWhere(
+        afterRemoveLocked = { hasUnacknowledgedErrors = false },
+        predicate = { it.status == CloudTransferStatus.Failed },
+    )
 
     fun acknowledgeErrors() {
         synchronized(stateLock) {
