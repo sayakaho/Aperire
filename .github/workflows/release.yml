@@ -43,27 +43,22 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
-  build-and-release:
+  resolve-metadata:
+    name: Resolve Release Metadata
     if: github.repository == 'sayakaho/Aperire'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    concurrency:
-      group: release-${{ inputs.tag || github.ref_name }}
-      cancel-in-progress: false
-
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      name: ${{ steps.version.outputs.name }}
+      code: ${{ steps.version.outputs.code }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.tag || github.ref }}
-          fetch-depth: 0
-          persist-credentials: false
-
       - name: Resolve release version metadata
         id: version
         shell: bash
@@ -115,6 +110,105 @@ jobs:
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
 
+  verify:
+    name: Verify Web, Detekt & Unit Tests
+    needs: resolve-metadata
+    if: github.repository == 'sayakaho/Aperire'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.resolve-metadata.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Android & Gradle environment
+        uses: ./.github/actions/setup-android-env
+        with:
+          setup-bun: "true"
+          cache-read-only: "true"
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Typecheck & test web-reader, extensions and icons
+        run: |
+          bun install --cwd web-reader --frozen-lockfile
+          bun run --cwd web-reader typecheck
+          bun test --cwd web-reader
+          bun install --cwd extensions --frozen-lockfile
+          bun run --cwd extensions typecheck
+          bun test --cwd extensions
+          bun run scripts/icons.ts check
+
+      - name: Run Detekt & Unit Tests
+        run: ./gradlew detekt testDebugUnitTest --continue --stacktrace
+
+      - name: Upload unit test report on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-unit-test-report-${{ needs.resolve-metadata.outputs.name }}
+          path: app/build/reports/tests/testDebugUnitTest
+          retention-days: 7
+          if-no-files-found: ignore
+
+  lint:
+    name: Verify Android Lint
+    needs: resolve-metadata
+    if: github.repository == 'sayakaho/Aperire'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.resolve-metadata.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Android & Gradle environment
+        uses: ./.github/actions/setup-android-env
+        with:
+          setup-bun: "true"
+          cache-read-only: "true"
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Install web-reader dependencies
+        run: bun install --cwd web-reader --frozen-lockfile
+
+      - name: Run Android Lint
+        run: ./gradlew lintDebug --stacktrace
+
+      - name: Upload lint report on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-lint-report-${{ needs.resolve-metadata.outputs.name }}
+          path: |
+            app/build/reports/lint-results-debug.txt
+            app/build/reports/lint-results-debug.html
+          retention-days: 7
+          if-no-files-found: ignore
+
+  build-apk:
+    name: Build Signed Release APK
+    needs: resolve-metadata
+    if: github.repository == 'sayakaho/Aperire'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      apk_name: ${{ steps.artifacts.outputs.apk_name }}
+      apk_size: ${{ steps.artifacts.outputs.apk_size }}
+      apk_sha256: ${{ steps.artifacts.outputs.apk_sha256 }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.resolve-metadata.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Verify release signing secrets & decode keystore
         id: signing
         shell: bash
@@ -142,18 +236,8 @@ jobs:
           cache-read-only: "true"
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
-      - name: Typecheck & test web-reader and extensions
-        run: |
-          bun install --cwd web-reader --frozen-lockfile
-          bun run --cwd web-reader typecheck
-          bun test --cwd web-reader
-          bun install --cwd extensions --frozen-lockfile
-          bun run --cwd extensions typecheck
-          bun test --cwd extensions
-          bun run scripts/icons.ts check
-
-      - name: Run pre-release Android verification (Detekt, Unit Tests & Lint)
-        run: ./gradlew detekt testDebugUnitTest lintDebug --stacktrace
+      - name: Install web-reader dependencies
+        run: bun install --cwd web-reader --frozen-lockfile
 
       - name: Build Signed Release APK
         env:
@@ -161,8 +245,8 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-          VERSION_NAME: ${{ steps.version.outputs.name }}
-          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ needs.resolve-metadata.outputs.name }}
+          VERSION_CODE: ${{ needs.resolve-metadata.outputs.code }}
         run: |
           ./gradlew assembleRelease \
             -PaperireVersionName="$VERSION_NAME" \
@@ -173,7 +257,7 @@ jobs:
         id: artifacts
         shell: bash
         env:
-          VERSION: ${{ steps.version.outputs.name }}
+          VERSION: ${{ needs.resolve-metadata.outputs.name }}
         run: |
           mkdir -p release-dist
           APK_SRC=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' ! -name '*-unsigned.apk' | head -n 1)
@@ -193,19 +277,53 @@ jobs:
           echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
           python3 scripts/apk-size-report.py "release-dist/${APK_NAME}" --title "Release ${VERSION} APK Size Breakdown" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Attest APK build provenance
-        if: github.event.repository.visibility == 'public'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+      - name: Stage release artifacts for publish
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          subject-path: release-dist/Aperire-${{ steps.version.outputs.name }}.apk
+          name: release-dist-${{ needs.resolve-metadata.outputs.name }}
+          path: |
+            release-dist/Aperire-${{ needs.resolve-metadata.outputs.name }}.apk
+            release-dist/SHA256SUMS.txt
+          retention-days: 1
 
       - name: Archive R8 mapping file
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: r8-mapping-${{ steps.version.outputs.name }}
+          name: r8-mapping-${{ needs.resolve-metadata.outputs.name }}
           path: app/build/outputs/mapping/release/mapping.txt
           retention-days: 90
           if-no-files-found: ignore
+
+  publish:
+    name: Publish GitHub Release & Sync CDN
+    needs: [resolve-metadata, verify, lint, build-apk]
+    if: github.repository == 'sayakaho/Aperire'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout CHANGELOG.md
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.resolve-metadata.outputs.tag }}
+          fetch-depth: 1
+          sparse-checkout: CHANGELOG.md
+          persist-credentials: false
+
+      - name: Download staged release artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-dist-${{ needs.resolve-metadata.outputs.name }}
+          path: release-dist
+
+      - name: Attest APK build provenance
+        if: github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: release-dist/Aperire-${{ needs.resolve-metadata.outputs.name }}.apk
 
       - name: Prepare release notes
         id: notes
@@ -213,12 +331,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
-          VERSION: ${{ steps.version.outputs.name }}
-          IS_PRERELEASE: ${{ steps.version.outputs.prerelease }}
-          APK_NAME: ${{ steps.artifacts.outputs.apk_name }}
-          APK_SIZE: ${{ steps.artifacts.outputs.apk_size }}
-          APK_SHA256: ${{ steps.artifacts.outputs.apk_sha256 }}
+          RELEASE_TAG: ${{ needs.resolve-metadata.outputs.tag }}
+          VERSION: ${{ needs.resolve-metadata.outputs.name }}
+          IS_PRERELEASE: ${{ needs.resolve-metadata.outputs.prerelease }}
+          APK_NAME: ${{ needs.build-apk.outputs.apk_name }}
+          APK_SIZE: ${{ needs.build-apk.outputs.apk_size }}
+          APK_SHA256: ${{ needs.build-apk.outputs.apk_sha256 }}
           REPO: ${{ github.repository }}
           INPUT_GENERATE_NOTES: ${{ inputs.generate_notes }}
         run: |
@@ -320,21 +438,21 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: Aperire ${{ steps.version.outputs.tag }}
-          prerelease: ${{ steps.version.outputs.prerelease }}
+          tag_name: ${{ needs.resolve-metadata.outputs.tag }}
+          name: Aperire ${{ needs.resolve-metadata.outputs.tag }}
+          prerelease: ${{ needs.resolve-metadata.outputs.prerelease }}
           body_path: ${{ steps.notes.outputs.body_path }}
           generate_release_notes: ${{ steps.notes.outputs.generate_notes }}
           files: |
-            release-dist/Aperire-${{ steps.version.outputs.name }}.apk
+            release-dist/Aperire-${{ needs.resolve-metadata.outputs.name }}.apk
             release-dist/SHA256SUMS.txt
 
       - name: Sync release CDN
-        if: steps.version.outputs.prerelease == 'false' && (github.event_name != 'workflow_dispatch' || inputs.sync_cdn)
+        if: needs.resolve-metadata.outputs.prerelease == 'false' && (github.event_name != 'workflow_dispatch' || inputs.sync_cdn)
         shell: bash
         env:
           SYNC_SECRET: ${{ secrets.RELEASE_CDN_SYNC_SECRET }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_TAG: ${{ needs.resolve-metadata.outputs.tag }}
         run: |
           if [ -z "$SYNC_SECRET" ]; then
             echo "::warning::RELEASE_CDN_SYNC_SECRET is not configured; skipping dl.aperire.dollchestra.com sync."

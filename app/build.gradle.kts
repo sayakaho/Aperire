@@ -260,6 +260,18 @@ android {
     }
 }
 
+val isCiEnvironment = providers.environmentVariable("CI")
+    .map { it.equals("true", ignoreCase = true) }
+    .orElse(false)
+
+tasks.withType<Test>().configureEach {
+    if (isCiEnvironment.get()) {
+        maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+        maxHeapSize = "2048m"
+        jvmArgs("-XX:+UseParallelGC")
+    }
+}
+
 val privacyLastUpdated = providers.exec {
     workingDir = rootProject.projectDir
     isIgnoreExitValue = true

@@ -275,7 +275,6 @@ jobs:
       - name: Build unsigned Release APK (R8)
         run: |
           bun install --cwd web-reader --frozen-lockfile
-          bun install --cwd extensions --frozen-lockfile
           ./gradlew assembleRelease --stacktrace
 
       - name: Report APK size breakdown

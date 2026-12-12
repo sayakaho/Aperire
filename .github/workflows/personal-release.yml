@@ -16,6 +16,11 @@ on:
         required: false
         type: string
         default: ""
+      run_verification:
+        description: "Run Detekt, unit tests, and Android Lint before building (skipped by default since Release already verifies the same commit)"
+        required: false
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       tag:
@@ -165,9 +170,12 @@ jobs:
           cache-read-only: "true"
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
-      - name: Typecheck & test web-reader and extensions
+      - name: Install web-reader dependencies
+        run: bun install --cwd web-reader --frozen-lockfile
+
+      - name: Typecheck & test web-reader, extensions and icons
+        if: github.event_name == 'workflow_dispatch' && inputs.run_verification
         run: |
-          bun install --cwd web-reader --frozen-lockfile
           bun run --cwd web-reader typecheck
           bun test --cwd web-reader
           bun install --cwd extensions --frozen-lockfile
@@ -176,6 +184,7 @@ jobs:
           bun run scripts/icons.ts check
 
       - name: Run pre-release Android verification (Detekt, Unit Tests & Lint)
+        if: github.event_name == 'workflow_dispatch' && inputs.run_verification
         run: ./gradlew detekt testDebugUnitTest lintDebug --stacktrace
 
       - name: Build Signed Personal Release APK
