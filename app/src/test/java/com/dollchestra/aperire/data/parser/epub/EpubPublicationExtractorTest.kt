@@ -174,28 +174,18 @@ class EpubPublicationExtractorTest {
     }
 
     @Test
-    fun testPublisherImprintAndSource() {
+    fun testPublisherExtraction() {
         val opf = """
             <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
                 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
                     <dc:publisher>KADOKAWA / ASCII Media Works</dc:publisher>
-                    <meta property="ebpaj:imprint">電撃文庫</meta>
-                    <dc:source>ISBN 978-4-04-866031-0 (First Print Edition)</dc:source>
                 </metadata>
             </package>
         """.trimIndent()
 
         val doc = Jsoup.parse(opf, "", Parser.xmlParser())
-        val metadataEl = doc.selectFirst("metadata")
-        val metas = doc.select("meta")
-
-        val publisher = EpubPublicationExtractor.extractPublisher(metadataEl, metas)
-        val imprint = EpubPublicationExtractor.extractImprint(metadataEl, metas)
-        val source = EpubPublicationExtractor.extractSource(doc, metadataEl)
-
+        val publisher = EpubPublicationExtractor.extractPublisher(doc.selectFirst("metadata"), doc.select("meta"))
         assertEquals("KADOKAWA / ASCII Media Works", publisher)
-        assertEquals("電撃文庫", imprint)
-        assertEquals("ISBN 978-4-04-866031-0 (First Print Edition)", source)
     }
 
     @Test
@@ -248,13 +238,11 @@ class EpubPublicationExtractorTest {
     // region 5. Rendition & Guide References
 
     @Test
-    fun testRenditionAndPageProgressionRtl() {
+    fun testPageProgressionRtlAndPrimaryWritingMode() {
         val opf = """
             <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
                 <metadata>
                     <meta name="primary-writing-mode" content="vertical-rl"/>
-                    <meta property="rendition:layout">reflowable</meta>
-                    <meta property="rendition:orientation">portrait</meta>
                 </metadata>
                 <spine page-progression-direction="rtl">
                     <itemref idref="c1"/>
@@ -263,36 +251,9 @@ class EpubPublicationExtractorTest {
         """.trimIndent()
 
         val doc = Jsoup.parse(opf, "", Parser.xmlParser())
-        val rendition = EpubPublicationExtractor.extractRendition(doc.select("meta"), doc.selectFirst("spine"))
-
-        assertEquals("rtl", rendition.pageProgressionDirection)
-        assertEquals("vertical-rl", rendition.primaryWritingMode)
-        assertEquals("reflowable", rendition.renditionLayout)
-        assertEquals("portrait", rendition.renditionOrientation)
-    }
-
-    @Test
-    fun testGuideReferences() {
-        val opf = """
-            <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
-                <guide>
-                    <reference type="cover" title="Cover" href="text/cover.xhtml"/>
-                    <reference type="title-page" title="Title Page" href="text/title.xhtml#sec1"/>
-                    <reference type="toc" title="Table of Contents" href="text/toc.xhtml"/>
-                    <reference type="text" title="Beginning" href="text/start.xhtml?query=1"/>
-                    <reference type="colophon" title="Colophon" href="text/colophon.xhtml"/>
-                </guide>
-            </package>
-        """.trimIndent()
-
-        val doc = Jsoup.parse(opf, "", Parser.xmlParser())
-        val guide = EpubPublicationExtractor.extractGuideReferences(doc.selectFirst("guide"), opfDir = "OPS/")
-
-        assertEquals("OPS/text/cover.xhtml", guide["cover"]?.fullPath)
-        assertEquals("OPS/text/title.xhtml", guide["title-page"]?.fullPath)
-        assertEquals("OPS/text/toc.xhtml", guide["toc"]?.fullPath)
-        assertEquals("OPS/text/start.xhtml", guide["text"]?.fullPath)
-        assertEquals("OPS/text/colophon.xhtml", guide["colophon"]?.fullPath)
+        val metas = doc.select("meta")
+        assertEquals("rtl", EpubPublicationExtractor.extractPageProgressionDirection(metas, doc.selectFirst("spine")))
+        assertEquals("vertical-rl", EpubPublicationExtractor.extractPrimaryWritingMode(metas))
     }
 
     // endregion

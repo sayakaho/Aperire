@@ -741,129 +741,11 @@ class EpubMetadataParserTest {
             val pkg = EpubMetadataParser.parsePackage(archive, "Fallback")
             assertEquals("rtl", pkg.pageProgressionDirection)
             assertEquals("vertical-rl", pkg.primaryWritingMode)
-            assertEquals("pre-paginated", pkg.renditionLayout)
-            assertEquals("portrait", pkg.renditionOrientation)
-            assertEquals("both", pkg.renditionSpread)
-            assertEquals("paginated", pkg.renditionFlow)
         }
     }
 
     // =========================================================================
-    // 16. Spine 细化条目 (linear="no", properties="page-spread-left/right" 口绘跨页彩插)
-    // =========================================================================
-    @Test
-    fun testSpineItemsWithLinearAndSpreadProperties() {
-        val opf = """
-            <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
-                <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-                    <dc:title>Color Spreads Book</dc:title>
-                </metadata>
-                <manifest>
-                    <item id="c_cover" href="Text/cover.xhtml" media-type="application/xhtml+xml"/>
-                    <item id="spread_l" href="Text/spread_left.xhtml" media-type="application/xhtml+xml"/>
-                    <item id="spread_r" href="Text/spread_right.xhtml" media-type="application/xhtml+xml"/>
-                    <item id="ch1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/>
-                </manifest>
-                <spine>
-                    <itemref idref="c_cover" linear="no"/>
-                    <itemref idref="spread_l" properties="page-spread-left"/>
-                    <itemref idref="spread_r" properties="page-spread-right"/>
-                    <itemref idref="ch1"/>
-                </spine>
-            </package>
-        """.trimIndent()
-
-        val epubFile = createEpub(opfContent = opf)
-        EpubArchive.open(epubFile).use { archive ->
-            val pkg = EpubMetadataParser.parsePackage(archive, "Fallback")
-            assertEquals(4, pkg.spine.size)
-            assertEquals(4, pkg.spineItems.size)
-
-            val item0 = pkg.spineItems[0]
-            assertEquals("Text/cover.xhtml", item0.fullPath)
-            assertEquals("c_cover", item0.idref)
-            assertEquals(false, item0.linear)
-            assertNull(item0.properties)
-
-            val item1 = pkg.spineItems[1]
-            assertEquals("Text/spread_left.xhtml", item1.fullPath)
-            assertEquals("spread_l", item1.idref)
-            assertEquals(true, item1.linear)
-            assertEquals("page-spread-left", item1.properties)
-
-            val item2 = pkg.spineItems[2]
-            assertEquals("Text/spread_right.xhtml", item2.fullPath)
-            assertEquals("spread_r", item2.idref)
-            assertEquals(true, item2.linear)
-            assertEquals("page-spread-right", item2.properties)
-
-            val item3 = pkg.spineItems[3]
-            assertEquals("Text/ch1.xhtml", item3.fullPath)
-            assertEquals("ch1", item3.idref)
-            assertEquals(true, item3.linear)
-            assertNull(item3.properties)
-        }
-    }
-
-    // =========================================================================
-    // 17. Guide 导航参考表提取 (<reference type="..." title="..." href="..."/>)
-    // =========================================================================
-    @Test
-    fun testGuideReferencesExtraction() {
-        val opf = """
-            <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
-                <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-                    <dc:title>Guide Book</dc:title>
-                </metadata>
-                <manifest>
-                    <item id="cov" href="Text/cover.xhtml" media-type="application/xhtml+xml"/>
-                    <item id="tp" href="Text/title.xhtml" media-type="application/xhtml+xml"/>
-                    <item id="toc" href="Text/toc.xhtml" media-type="application/xhtml+xml"/>
-                    <item id="txt" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/>
-                    <item id="col" href="Text/colophon.xhtml" media-type="application/xhtml+xml"/>
-                </manifest>
-                <spine>
-                    <itemref idref="cov"/>
-                    <itemref idref="tp"/>
-                    <itemref idref="toc"/>
-                    <itemref idref="txt"/>
-                    <itemref idref="col"/>
-                </spine>
-                <guide>
-                    <reference type="cover" title="封面" href="Text/cover.xhtml"/>
-                    <reference type="title-page" title="扉页" href="Text/title.xhtml"/>
-                    <reference type="toc" title="目次" href="Text/toc.xhtml"/>
-                    <reference type="text" title="正文" href="Text/ch1.xhtml"/>
-                    <reference type="colophon" title="奥付" href="Text/colophon.xhtml"/>
-                </guide>
-            </package>
-        """.trimIndent()
-
-        val epubFile = createEpub(opfContent = opf)
-        EpubArchive.open(epubFile).use { archive ->
-            val pkg = EpubMetadataParser.parsePackage(archive, "Fallback")
-            assertEquals(5, pkg.guideReferences.size)
-
-            val refMap = pkg.guideReferences.associateBy { it.type }
-            assertEquals("封面", refMap["cover"]?.title)
-            assertEquals("Text/cover.xhtml", refMap["cover"]?.fullPath)
-
-            assertEquals("扉页", refMap["title-page"]?.title)
-            assertEquals("Text/title.xhtml", refMap["title-page"]?.fullPath)
-
-            assertEquals("目次", refMap["toc"]?.title)
-            assertEquals("Text/toc.xhtml", refMap["toc"]?.fullPath)
-
-            assertEquals("正文", refMap["text"]?.title)
-            assertEquals("Text/ch1.xhtml", refMap["text"]?.fullPath)
-
-            assertEquals("奥付", refMap["colophon"]?.title)
-            assertEquals("Text/colophon.xhtml", refMap["colophon"]?.fullPath)
-        }
-    }
-
-    // =========================================================================
-    // 18. 假名排序读音与 Sort 键提取 (file-as 标题与创作者)
+    // 16. 假名排序读音与 Sort 键提取 (file-as 标题与创作者)
     // =========================================================================
     @Test
     fun testFuriganaAndSortKanaFileAsExtraction() {
@@ -889,31 +771,6 @@ class EpubMetadataParserTest {
             assertEquals("オオカミトコウシンリョウ", pkg.fileAsTitle)
             assertEquals("支倉凍砂", pkg.author)
             assertEquals("ハセクラ トイスナ", pkg.fileAsAuthor)
-        }
-    }
-
-    // =========================================================================
-    // 19. 轻小说底本文库与来源信息 (ebpaj:imprint, dc:source)
-    // =========================================================================
-    @Test
-    fun testLightNovelImprintAndSource() {
-        val opf = """
-            <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
-                <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-                    <dc:title>Sword Art Online</dc:title>
-                    <dc:source>2009年4月10日初版発行（電撃文庫）</dc:source>
-                    <meta name="ebpaj:imprint" content="電撃文庫"/>
-                </metadata>
-                <manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest>
-                <spine><itemref idref="c1"/></spine>
-            </package>
-        """.trimIndent()
-
-        val epubFile = createEpub(opfContent = opf)
-        EpubArchive.open(epubFile).use { archive ->
-            val pkg = EpubMetadataParser.parsePackage(archive, "Fallback")
-            assertEquals("電撃文庫", pkg.imprint)
-            assertEquals("2009年4月10日初版発行（電撃文庫）", pkg.source)
         }
     }
 
@@ -1016,9 +873,6 @@ class EpubMetadataParserTest {
 
         EpubArchive.open(epubFile).use { archive ->
             assertEquals("OEBPS/Images/207497.jpg", EpubMetadataParser.findCoverPath(archive))
-            val pkg = EpubMetadataParser.parsePackage(archive, "Fallback")
-            assertEquals(1, pkg.guideReferences.size)
-            assertEquals("OEBPS/Text/Cover.xhtml", pkg.guideReferences[0].fullPath)
         }
     }
 

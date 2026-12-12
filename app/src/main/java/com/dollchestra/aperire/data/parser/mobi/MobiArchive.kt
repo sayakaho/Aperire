@@ -4,7 +4,9 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.collection.LruCache
 import com.dollchestra.aperire.data.parser.BookArchive
+import com.dollchestra.aperire.data.parser.trimIncompleteUtf8TrailingBytes
 import com.dollchestra.aperire.domain.book.TocNode
+import com.dollchestra.aperire.domain.book.WordCounter
 import com.dollchestra.aperire.domain.reader.ReaderPathMath.normalizePath
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -66,28 +68,15 @@ class MobiArchive private constructor(
 
     private val kf8Sections = ArrayList<Kf8SectionSpec>()
     private val kf8FragToSection = HashMap<Int, Int>()
+    private val kf8Intervals = ArrayList<Kf8OffsetRange>()
     private val mobi6Sections = ArrayList<Mobi6SectionSpec>()
     private val chapterIndexByPath = HashMap<String, Int>()
     private val virtualPaths = HashSet<String>()
 
-    private data class ResourceSlot(
-        val recordIndex: Int,
-        val path: String,
-        val isFont: Boolean
-    )
-
-    private data class FlowSlot(
-        val flowIndex: Int,
-        val startOffset: Long,
-        val endOffset: Long
-    )
-
-    private data class Kf8FragSpec(
-        val fid: Int,
-        val insertOffset: Long,
-        val startOffset: Long,
-        val length: Long
-    )
+    private data class ResourceSlot(val recordIndex: Int, val path: String, val isFont: Boolean)
+    private data class FlowSlot(val flowIndex: Int, val startOffset: Long, val endOffset: Long)
+    private data class Kf8FragSpec(val fid: Int, val insertOffset: Long, val startOffset: Long, val length: Long)
+    private data class Kf8OffsetRange(val start: Long, val end: Long, val sectionIndex: Int)
 
     private data class Kf8SectionSpec(
         val index: Int,
@@ -117,21 +106,15 @@ class MobiArchive private constructor(
         indexResources()
         coverPath = resolveCoverPath()
 
-        if (isKf8) {
-            val (builtChapters, builtToc) = buildKf8Structure()
-            chapters = builtChapters
-            tocTree = builtToc
-        } else {
-            val (builtChapters, builtToc) = buildMobi6Structure()
-            chapters = builtChapters
-            tocTree = builtToc
-        }
+        val (builtChapters, builtToc) = if (isKf8) buildKf8Structure() else buildMobi6Structure()
+        chapters = builtChapters
+        tocTree = builtToc
     }
 
     override fun <T> withForegroundPriority(block: () -> T): T {
         activeForegroundReads.incrementAndGet()
-        try {
-            return block()
+        return try {
+            block()
         } finally {
             activeForegroundReads.decrementAndGet()
         }
@@ -150,13 +133,10 @@ class MobiArchive private constructor(
         val key = entryKey(path)
         synchronized(cacheLock) { resourceCache.get(key) }?.let { return it }
 
-        val data = chapterIndexByPath[key]?.let { chapterIdx ->
-            renderChapterBytes(chapterIdx)
-        } ?: resolveFlowEntry(key)?.let { (flow, ext) ->
-            renderFlowBytes(flow, ext)
-        } ?: resourceEntries[key]?.let { res ->
-            readResourceBytes(res)
-        } ?: error("Entry '$path' not found in MOBI archive")
+        val data = chapterIndexByPath[key]?.let { renderChapterBytes(it) }
+            ?: resolveFlowEntry(key)?.let { (flow, ext) -> renderFlowBytes(flow, ext) }
+            ?: resourceEntries[key]?.let { readResourceBytes(it) }
+            ?: error("Entry '$path' not found in MOBI archive")
 
         if (data.size <= MAX_ENTRY_CACHE_SIZE) {
             synchronized(cacheLock) { resourceCache.put(key, data) }
@@ -172,8 +152,7 @@ class MobiArchive private constructor(
 
     override fun readText(path: String, charset: Charset): String {
         val raw = readBytes(path)
-        if (raw.isEmpty()) return ""
-        return String(raw, charset)
+        return if (raw.isEmpty()) "" else String(raw, charset)
     }
 
     override fun readTextOrNull(path: String, charset: Charset): String? {
@@ -185,7 +164,7 @@ class MobiArchive private constructor(
     override fun readTextPrefix(path: String, maxBytes: Int): String {
         val raw = readBytes(path)
         if (raw.isEmpty()) return ""
-        val limit = minOf(raw.size, maxBytes)
+        val limit = trimIncompleteUtf8TrailingBytes(raw, minOf(raw.size, maxBytes))
         return String(raw, 0, limit, Charsets.UTF_8)
     }
 
@@ -207,11 +186,32 @@ class MobiArchive private constructor(
             return Pair(normBase, null)
         }
         return if (pathWithoutPipe.contains('#')) {
-            val filePart = normalizePath(pathWithoutPipe.substringBeforeLast('#'))
-            val anchorPart = pathWithoutPipe.substringAfterLast('#').takeIf { it.isNotEmpty() }
-            Pair(filePart, anchorPart)
+            Pair(
+                normalizePath(pathWithoutPipe.substringBeforeLast('#')),
+                pathWithoutPipe.substringAfterLast('#').takeIf { it.isNotEmpty() }
+            )
         } else {
             Pair(normBase, null)
+        }
+    }
+
+    /**
+     * 零正则重写、零缓存污染的物理节字数统计，专供导入阶段快速计算全书与分章字数。
+     */
+    internal fun countSectionWords(sectionIndex: Int): Long {
+        checkNotClosed()
+        val charset = headers.active.charset
+        val isUtf8 = charset == Charsets.UTF_8
+        return if (isKf8) {
+            val spec = kf8Sections.getOrNull(sectionIndex) ?: return 0L
+            val raw = assembleKf8RawBytes(spec)
+            countRawHtmlBytes(raw, isUtf8, charset)
+        } else {
+            val spec = mobi6Sections.getOrNull(sectionIndex) ?: return 0L
+            val length = (spec.endOffset - spec.startOffset).coerceAtLeast(0L)
+            if (length == 0L) return 0L
+            val raw = readTextSlice(spec.startOffset, length)
+            countRawHtmlBytes(raw, isUtf8, charset)
         }
     }
 
@@ -225,6 +225,15 @@ class MobiArchive private constructor(
             resourceCache.evictAll()
         }
         pdb.close()
+    }
+
+    private fun countRawHtmlBytes(raw: ByteArray, isUtf8: Boolean, charset: Charset): Long {
+        if (raw.isEmpty()) return 0L
+        if (isUtf8) {
+            val utf8Count = WordCounter.countHtmlUtf8Bytes(raw)
+            if (utf8Count >= 0L) return utf8Count
+        }
+        return WordCounter.countHtml(String(raw, charset))
     }
 
     // region 1. Compression & Lazy Text Stream Access
@@ -246,9 +255,7 @@ class MobiArchive private constructor(
                 val cdicRecords = ArrayList<ByteArray>(cdicCount)
                 for (i in 1..cdicCount) {
                     val idx = huffRecIdx + i
-                    if (idx < pdb.recordCount) {
-                        cdicRecords.add(pdb.readRecord(idx))
-                    }
+                    if (idx < pdb.recordCount) cdicRecords.add(pdb.readRecord(idx))
                 }
                 HuffCdicDecoder(huffRecord, cdicRecords)
             }
@@ -261,8 +268,7 @@ class MobiArchive private constructor(
         return synchronized(decodeLock) {
             checkNotClosed()
             synchronized(cacheLock) { textRecordCache.get(relativeIndex) }?.let { return it }
-            val pdbIdx = headers.active.firstTextRecord + relativeIndex
-            val raw = pdb.readRecord(pdbIdx)
+            val raw = pdb.readRecord(headers.active.firstTextRecord + relativeIndex)
             val validLen = MobiCompression.stripTrailingBytesLength(raw, headers.active.extraDataFlags)
             val decoded = decompressor.decompress(raw, validLen)
             synchronized(cacheLock) { textRecordCache.put(relativeIndex, decoded) }
@@ -270,28 +276,14 @@ class MobiArchive private constructor(
         }
     }
 
-    private fun ensureTextIndexedUpTo(targetByteOffset: Long): Long {
-        synchronized(decodeLock) {
-            while (indexedRecordCount < recordLengths.size && recordStartOffsets[indexedRecordCount] < targetByteOffset) {
-                val decoded = readDecompressedTextRecord(indexedRecordCount)
-                recordLengths[indexedRecordCount] = decoded.size
-                recordStartOffsets[indexedRecordCount + 1] = recordStartOffsets[indexedRecordCount] + decoded.size
-                indexedRecordCount++
-            }
-            return recordStartOffsets[indexedRecordCount]
+    private fun ensureTextIndexedUpTo(targetByteOffset: Long): Long = synchronized(decodeLock) {
+        while (indexedRecordCount < recordLengths.size && recordStartOffsets[indexedRecordCount] < targetByteOffset) {
+            val decoded = readDecompressedTextRecord(indexedRecordCount)
+            recordLengths[indexedRecordCount] = decoded.size
+            recordStartOffsets[indexedRecordCount + 1] = recordStartOffsets[indexedRecordCount] + decoded.size
+            indexedRecordCount++
         }
-    }
-
-    private fun ensureAllTextIndexed(): Long {
-        synchronized(decodeLock) {
-            while (indexedRecordCount < recordLengths.size) {
-                val decoded = readDecompressedTextRecord(indexedRecordCount)
-                recordLengths[indexedRecordCount] = decoded.size
-                recordStartOffsets[indexedRecordCount + 1] = recordStartOffsets[indexedRecordCount] + decoded.size
-                indexedRecordCount++
-            }
-            return recordStartOffsets[indexedRecordCount]
-        }
+        recordStartOffsets[indexedRecordCount]
     }
 
     private fun readTextSlice(startOffset: Long, length: Long): ByteArray {
@@ -355,12 +347,11 @@ class MobiArchive private constructor(
 
         for (recIdx in start until endExclusive) {
             val prefix = pdb.readRecordPrefix(recIdx, RESOURCE_SNIFF_BYTES)
-            if (prefix.size < 4) continue
-            if (isSentinelRecord(prefix)) continue
+            if (prefix.size < 4 || isSentinelRecord(prefix)) continue
 
             val resId = recIdx - start + 1
             if (readAscii(prefix, 0, 4) == "FONT") {
-                val ext = sniffFontExtension(recIdx)
+                val ext = sniffFontExtension(recIdx, prefix)
                 val path = "fonts/res${resId.toString().padStart(5, '0')}.$ext"
                 val key = entryKey(path)
                 resourceEntries[key] = ResourceSlot(recIdx, path, isFont = true)
@@ -398,22 +389,70 @@ class MobiArchive private constructor(
         return if (slot.isFont) decodeFontRecord(raw) else raw
     }
 
-    private fun sniffFontExtension(recIdx: Int): String {
-        val raw = runCatching { decodeFontRecord(pdb.readRecord(recIdx)) }.getOrNull() ?: return "ttf"
-        if (raw.size >= 4) {
-            val sig = readAscii(raw, 0, 4)
-            when (sig) {
-                "OTTO" -> return "otf"
-                "wOFF" -> return "woff"
-                "wOF2" -> return "woff2"
-            }
+    /**
+     * 极速嗅探 FONT 记录前 4 字节魔数：仅读取头部必要字节并最多解压 4 字节，避免 open() 时全量解压数 MB 字体。
+     */
+    private fun sniffFontExtension(recIdx: Int, headerPrefix: ByteArray): String {
+        if (headerPrefix.size < 24) return "ttf"
+        val flags = readU32BE(headerPrefix, 8).toInt()
+        val dataStart = readU32BE(headerPrefix, 12).toInt().coerceAtLeast(24)
+        val xorKeyLen = readU32BE(headerPrefix, 16).toInt().coerceAtLeast(0)
+        val xorKeyStart = readU32BE(headerPrefix, 20).toInt().coerceAtLeast(0)
+        val isCompressed = (flags and 0x01) != 0
+        val isXorEncrypted = (flags and 0x02) != 0
+
+        val payloadNeed = if (isCompressed) FONT_SNIFF_ZLIB_BYTES else 4
+        val prefixNeed = maxOf(
+            dataStart + payloadNeed,
+            if (isXorEncrypted && xorKeyLen > 0) xorKeyStart + xorKeyLen else 0
+        )
+        val raw = pdb.readRecordPrefix(recIdx, prefixNeed)
+        if (raw.size <= dataStart) return "ttf"
+
+        val payload = raw.copyOfRange(dataStart, dataStart + minOf(raw.size - dataStart, payloadNeed))
+        if (isXorEncrypted && xorKeyLen > 0 && xorKeyStart + xorKeyLen <= raw.size) {
+            applyFontXor(payload, raw, xorKeyStart, xorKeyLen)
         }
-        return "ttf"
+        val magicBytes = if (isCompressed) inflateFontMagic4(payload) ?: return "ttf" else payload
+        return mapFontMagicToExtension(magicBytes)
     }
 
-    /**
-     * 解码 Kindle `FONT` 记录（支持 XOR 混淆与 zlib 压缩）。
-     */
+    private fun applyFontXor(payload: ByteArray, raw: ByteArray, xorKeyStart: Int, xorKeyLen: Int) {
+        val xorLimit = minOf(payload.size, FONT_XOR_MAX_BYTES)
+        for (i in 0 until xorLimit) {
+            payload[i] = (payload[i].toInt() xor raw[xorKeyStart + (i % xorKeyLen)].toInt()).toByte()
+        }
+    }
+
+    private fun inflateFontMagic4(payload: ByteArray): ByteArray? {
+        val out = ByteArray(4)
+        val inflater = Inflater()
+        return try {
+            inflater.setInput(payload)
+            var got = 0
+            while (got < 4 && !inflater.finished()) {
+                val count = inflater.inflate(out, got, 4 - got)
+                if (count == 0) break
+                got += count
+            }
+            if (got >= 4) out else null
+        } catch (_: Exception) {
+            null
+        } finally {
+            inflater.end()
+        }
+    }
+
+    private fun mapFontMagicToExtension(magicBytes: ByteArray): String {
+        if (magicBytes.size < 4) return "ttf"
+        return when (readAscii(magicBytes, 0, 4)) {
+            "OTTO" -> "otf"
+            "wOFF" -> "woff"
+            "wOF2" -> "woff2"
+            else -> "ttf"
+        }
+    }
+
     private fun decodeFontRecord(raw: ByteArray): ByteArray {
         if (raw.size < 24 || readAscii(raw, 0, 4) != "FONT") return raw
         val flags = readU32BE(raw, 8).toInt()
@@ -431,7 +470,6 @@ class MobiArchive private constructor(
                 payload[i] = (payload[i].toInt() xor raw[xorKeyStart + (i % xorKeyLen)].toInt()).toByte()
             }
         }
-
         if (!isCompressed) return payload
 
         val inflater = Inflater()
@@ -471,31 +509,33 @@ class MobiArchive private constructor(
             flowSlotsByIndex[i] = FlowSlot(i, start, end)
         }
 
-        val skelRecordIdx = active.resolveRecordIndex(active.skeletonIndex)
-        val fragRecordIdx = active.resolveRecordIndex(active.fragmentIndex)
-        val skelTable = skelRecordIdx?.let { IndxParser.parse(pdb, it, active.charset) }
-        val fragTable = fragRecordIdx?.let { IndxParser.parse(pdb, it, active.charset) }
+        val skelTable = active.resolveRecordIndex(active.skeletonIndex)?.let { IndxParser.parse(pdb, it, active.charset) }
+        val fragTable = active.resolveRecordIndex(active.fragmentIndex)?.let { IndxParser.parse(pdb, it, active.charset) }
 
         if (skelTable != null && skelTable.entries.isNotEmpty() && fragTable != null) {
             var fragCursor = 0
             for ((sectionIdx, skel) in skelTable.entries.withIndex()) {
                 val rawChunkCount = skel.tags[1]?.firstOrNull() ?: 0
-                val remainingFrags = (fragTable.entries.size - fragCursor).coerceAtLeast(0)
-                val chunkCount = rawChunkCount.coerceIn(0, remainingFrags)
+                val chunkCount = rawChunkCount.coerceIn(0, (fragTable.entries.size - fragCursor).coerceAtLeast(0))
                 val skelPos = skel.tags[6]?.getOrNull(0)?.toLong() ?: 0L
                 val skelLen = skel.tags[6]?.getOrNull(1)?.toLong() ?: 0L
+                val skelEnd = skelPos + skelLen
                 val sectionFrags = ArrayList<Kf8FragSpec>(chunkCount)
 
-                val skelEnd = skelPos + skelLen
+                if (skelLen > 0L) {
+                    kf8Intervals.add(Kf8OffsetRange(skelPos, skelEnd, sectionIdx))
+                }
                 for (k in 0 until chunkCount) {
                     if (fragCursor >= fragTable.entries.size) break
                     val frag = fragTable.entries[fragCursor]
                     val insertPos = frag.name.toLongOrNull() ?: skelPos
-                    // KF8 FRAG tags[6][0] is relative to the end of its owning skeleton (skelPos + skelLen)
-                    val fragRelOffset = frag.tags[6]?.getOrNull(0)?.toLong() ?: 0L
-                    val fragPos = skelEnd + fragRelOffset
+                    // KF8 FRAG tags[6][0] 相对于所属 skeleton 末尾 (skelPos + skelLen)
+                    val fragPos = skelEnd + (frag.tags[6]?.getOrNull(0)?.toLong() ?: 0L)
                     val fragLen = frag.tags[6]?.getOrNull(1)?.toLong() ?: 0L
                     sectionFrags.add(Kf8FragSpec(fragCursor, insertPos, fragPos, fragLen))
+                    if (fragLen > 0L) {
+                        kf8Intervals.add(Kf8OffsetRange(fragPos, fragPos + fragLen, sectionIdx))
+                    }
                     kf8FragToSection[fragCursor] = sectionIdx
                     fragCursor++
                 }
@@ -509,17 +549,16 @@ class MobiArchive private constructor(
         }
 
         if (kf8Sections.isEmpty()) {
-            // 退化兜底：若 KF8 缺少 SKEL/FRAG，将 Flow 0 作为单章或多块切分处理
             val path = "text/part0000.xhtml"
             val key = entryKey(path)
             kf8Sections.add(Kf8SectionSpec(0, path, 0L, flow0End, emptyList()))
+            if (flow0End > 0L) kf8Intervals.add(Kf8OffsetRange(0L, flow0End, 0))
             chapterIndexByPath[key] = 0
             virtualPaths.add(key)
         }
+        kf8Intervals.sortBy { it.start }
 
-        val ncxRecordIdx = active.resolveRecordIndex(active.ncxIndex)
-        val ncxTable = ncxRecordIdx?.let { IndxParser.parse(pdb, it, active.charset) }
-
+        val ncxTable = active.resolveRecordIndex(active.ncxIndex)?.let { IndxParser.parse(pdb, it, active.charset) }
         val titleBySection = HashMap<Int, String>()
         val tocTree = if (ncxTable != null && ncxTable.entries.isNotEmpty()) {
             buildTocFromNcx(ncxTable) { entry ->
@@ -527,29 +566,15 @@ class MobiArchive private constructor(
                 if (fid != null && kf8FragToSection.containsKey(fid)) {
                     kf8FragToSection[fid]
                 } else {
-                    val bytePos = entry.tags[1]?.firstOrNull()?.toLong()
-                    if (bytePos != null) resolveKf8SectionByOffset(bytePos) else null
+                    entry.tags[1]?.firstOrNull()?.toLong()?.let(::resolveKf8SectionByOffset)
                 }
-            }.also { nodes ->
-                collectFirstTitles(nodes, titleBySection)
-            }
-        } else {
-            emptyList()
-        }
+            }.also { collectFirstTitles(it, titleBySection) }
+        } else emptyList()
 
         val descriptors = kf8Sections.map { sec ->
             val totalBytes = sec.skelLength + sec.fragments.sumOf { it.length }
-            val fallbackTitle = if (sec.index == 0 && coverPath != null && totalBytes < 2048) {
-                "Cover"
-            } else {
-                "Section ${sec.index + 1}"
-            }
-            MobiChapterDescriptor(
-                index = sec.index,
-                path = sec.path,
-                title = titleBySection[sec.index] ?: fallbackTitle,
-                byteLength = totalBytes
-            )
+            val fallbackTitle = if (sec.index == 0 && coverPath != null && totalBytes < 2048) "Cover" else "Section ${sec.index + 1}"
+            MobiChapterDescriptor(sec.index, sec.path, titleBySection[sec.index] ?: fallbackTitle, totalBytes)
         }
         return Pair(descriptors, tocTree)
     }
@@ -562,16 +587,11 @@ class MobiArchive private constructor(
         val sectionOffsetLong = readU32BE(rec, 4)
         if (sectionOffsetLong < 12L || sectionOffsetLong > rec.size.toLong()) return emptyList()
         val sectionOffset = sectionOffsetLong.toInt()
-        val maxFlows = (rec.size - sectionOffset) / 8
-        val rawCount = readU32BE(rec, 8)
-        val count = minOf(rawCount, maxFlows.toLong()).toInt().coerceAtLeast(0)
-        val flows = ArrayList<Pair<Long, Long>>(count)
-        for (i in 0 until count) {
+        val count = minOf(readU32BE(rec, 8), ((rec.size - sectionOffset) / 8).toLong()).toInt().coerceAtLeast(0)
+        return List(count) { i ->
             val pos = sectionOffset + i * 8
-            if (pos + 8 > rec.size) break
-            flows.add(Pair(readU32BE(rec, pos), readU32BE(rec, pos + 4)))
+            Pair(readU32BE(rec, pos), readU32BE(rec, pos + 4))
         }
-        return flows
     }
 
     private fun ensureKf8ChapterBudget(projectedBytes: Long) {
@@ -581,186 +601,166 @@ class MobiArchive private constructor(
     }
 
     private fun resolveKf8SectionByOffset(bytePos: Long): Int? {
-        for (sec in kf8Sections) {
-            if (bytePos in sec.skelStart until (sec.skelStart + sec.skelLength)) {
-                return sec.index
-            }
-            for (frag in sec.fragments) {
-                if (bytePos in frag.startOffset until (frag.startOffset + frag.length)) {
-                    return sec.index
-                }
+        var lo = 0
+        var hi = kf8Intervals.size - 1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val interval = kf8Intervals[mid]
+            when {
+                bytePos < interval.start -> hi = mid - 1
+                bytePos >= interval.end -> lo = mid + 1
+                else -> return interval.sectionIndex
             }
         }
         return null
     }
 
-    private fun renderKf8Chapter(sectionIndex: Int): ByteArray {
-        val spec = kf8Sections[sectionIndex]
+    private fun assembleKf8RawBytes(spec: Kf8SectionSpec): ByteArray {
         val skelBytes = readTextSlice(spec.skelStart, spec.skelLength)
-        val assembledBytes = if (spec.fragments.isEmpty()) {
+        if (spec.fragments.isEmpty()) {
             ensureKf8ChapterBudget(skelBytes.size.toLong())
-            skelBytes
-        } else {
-            val estimatedSize = (skelBytes.size.toLong() + spec.fragments.sumOf { it.length.coerceAtLeast(0L) })
-                .coerceIn(1024L, 512L * 1024L)
-                .toInt()
-            val out = ByteArrayOutputStream(estimatedSize)
-            var skelCursor = 0
-            var insertedBytes = 0L
-            for (frag in spec.fragments) {
-                // KF8 FRAG insertOffset advances cumulatively as earlier fragments are spliced into the skeleton
-                val skelTarget = (frag.insertOffset - spec.skelStart - insertedBytes)
-                    .toInt()
-                    .coerceIn(skelCursor, skelBytes.size)
-                if (skelTarget > skelCursor) {
-                    val skelChunkLen = skelTarget - skelCursor
-                    ensureKf8ChapterBudget(out.size().toLong() + skelChunkLen.toLong())
-                    out.write(skelBytes, skelCursor, skelChunkLen)
-                    skelCursor = skelTarget
-                }
-                val fragBytes = readTextSlice(frag.startOffset, frag.length)
-                ensureKf8ChapterBudget(out.size().toLong() + fragBytes.size.toLong())
-                out.write(fragBytes)
-                insertedBytes += fragBytes.size
-            }
-            if (skelCursor < skelBytes.size) {
-                val tailLen = skelBytes.size - skelCursor
-                ensureKf8ChapterBudget(out.size().toLong() + tailLen.toLong())
-                out.write(skelBytes, skelCursor, tailLen)
-            }
-            out.toByteArray()
+            return skelBytes
         }
+        val estimatedSize = (skelBytes.size.toLong() + spec.fragments.sumOf { it.length.coerceAtLeast(0L) })
+            .coerceIn(1024L, 512L * 1024L)
+            .toInt()
+        val out = ByteArrayOutputStream(estimatedSize)
+        var skelCursor = 0
+        var insertedBytes = 0L
+        for (frag in spec.fragments) {
+            val skelTarget = (frag.insertOffset - spec.skelStart - insertedBytes)
+                .toInt()
+                .coerceIn(skelCursor, skelBytes.size)
+            if (skelTarget > skelCursor) {
+                val skelChunkLen = skelTarget - skelCursor
+                ensureKf8ChapterBudget(out.size().toLong() + skelChunkLen.toLong())
+                out.write(skelBytes, skelCursor, skelChunkLen)
+                skelCursor = skelTarget
+            }
+            val fragBytes = readTextSlice(frag.startOffset, frag.length)
+            ensureKf8ChapterBudget(out.size().toLong() + fragBytes.size.toLong())
+            out.write(fragBytes)
+            insertedBytes += fragBytes.size
+        }
+        if (skelCursor < skelBytes.size) {
+            val tailLen = skelBytes.size - skelCursor
+            ensureKf8ChapterBudget(out.size().toLong() + tailLen.toLong())
+            out.write(skelBytes, skelCursor, tailLen)
+        }
+        return out.toByteArray()
+    }
 
-        val rawHtml = String(assembledBytes, headers.active.charset)
-        val rewritten = rewriteKf8HtmlLinks(rawHtml)
-        return ensureHtmlDocument(rewritten).toByteArray(Charsets.UTF_8)
+    private fun renderKf8Chapter(sectionIndex: Int): ByteArray {
+        val rawHtml = String(assembleKf8RawBytes(kf8Sections[sectionIndex]), headers.active.charset)
+        return ensureHtmlDocument(rewriteKf8HtmlLinks(rawHtml)).toByteArray(Charsets.UTF_8)
     }
 
     private fun resolveFlowEntry(normalizedLowerKey: String): Pair<FlowSlot, String>? {
         val match = FLOW_PATH_REGEX.matchEntire(normalizedLowerKey) ?: return null
         val flowIdx = match.groupValues[1].toIntOrNull() ?: return null
-        val ext = match.groupValues[2].lowercase()
         val slot = flowSlotsByIndex[flowIdx] ?: return null
-        return Pair(slot, ext)
+        return Pair(slot, match.groupValues[2].lowercase())
     }
 
     private fun renderFlowBytes(flow: FlowSlot, ext: String): ByteArray {
         val raw = readTextSlice(flow.startOffset, flow.endOffset - flow.startOffset)
         return when (ext) {
-            "css" -> {
-                val css = String(raw, headers.active.charset)
-                rewriteKf8CssLinks(css).toByteArray(Charsets.UTF_8)
-            }
-            "svg" -> {
-                // Chromium 禁止 <img src="...svg"> 发起外部子资源请求，必须将内嵌图片转为 Data URI
-                val svg = String(raw, headers.active.charset)
-                rewriteKf8SvgEmbedsAsDataUri(svg).toByteArray(Charsets.UTF_8)
-            }
-            "xhtml", "html" -> {
-                val html = String(raw, headers.active.charset)
-                rewriteKf8HtmlLinks(html).toByteArray(Charsets.UTF_8)
-            }
+            "css" -> rewriteKf8CssLinks(String(raw, headers.active.charset)).toByteArray(Charsets.UTF_8)
+            "svg" -> rewriteKf8SvgEmbedsAsDataUri(String(raw, headers.active.charset)).toByteArray(Charsets.UTF_8)
+            "xhtml", "html" -> rewriteKf8HtmlLinks(String(raw, headers.active.charset)).toByteArray(Charsets.UTF_8)
             else -> raw
         }
     }
 
     private fun rewriteKf8HtmlLinks(html: String): String {
+        if (!html.contains("kindle:", ignoreCase = true)) return html
         var result = KINDLE_FLOW_REGEX.replace(html) { match ->
             val flowId = parseKindleBase32(match.groupValues[1])
             if (flowId != null && flowSlotsByIndex.containsKey(flowId)) {
-                val mime = match.groupValues[2].lowercase()
-                val ext = mapFlowMimeToExtension(mime)
+                val ext = mapFlowMimeToExtension(match.groupValues[2].lowercase())
                 val dir = if (ext == "css") "styles" else "flows"
                 "../$dir/flow${flowId.toString().padStart(4, '0')}.$ext"
-            } else {
-                match.value
-            }
+            } else match.value
         }
         result = KINDLE_EMBED_REGEX.replace(result) { match ->
-            val resId = parseKindleBase32(match.groupValues[1])
-            val resPath = resId?.let { resourcePathById[it] }
+            val resPath = parseKindleBase32(match.groupValues[1])?.let { resourcePathById[it] }
             if (resPath != null) "../$resPath" else match.value
         }
         result = KINDLE_POS_REGEX.replace(result) { match ->
-            val fid = parseKindleBase32(match.groupValues[1])
-            val targetSec = fid?.let { kf8FragToSection[it] }
-            if (targetSec != null) {
-                "part${targetSec.toString().padStart(4, '0')}.xhtml"
-            } else {
-                "#"
-            }
+            val targetSec = parseKindleBase32(match.groupValues[1])?.let { kf8FragToSection[it] }
+            if (targetSec != null) "part${targetSec.toString().padStart(4, '0')}.xhtml" else "#"
         }
         return result
     }
 
     private fun rewriteKf8CssLinks(css: String): String {
+        if (!css.contains("kindle:", ignoreCase = true)) return css
         var result = KINDLE_FLOW_REGEX.replace(css) { match ->
             val flowId = parseKindleBase32(match.groupValues[1])
             if (flowId != null && flowSlotsByIndex.containsKey(flowId)) {
-                val mime = match.groupValues[2].lowercase()
-                val ext = mapFlowMimeToExtension(mime)
+                val ext = mapFlowMimeToExtension(match.groupValues[2].lowercase())
                 val flowName = "flow${flowId.toString().padStart(4, '0')}.$ext"
                 if (ext == "css") flowName else "../flows/$flowName"
-            } else {
-                match.value
-            }
+            } else match.value
         }
-        result = KINDLE_EMBED_REGEX.replace(result) { match ->
-            val resId = parseKindleBase32(match.groupValues[1])
-            val resPath = resId?.let { resourcePathById[it] }
+        return KINDLE_EMBED_REGEX.replace(result) { match ->
+            val resPath = parseKindleBase32(match.groupValues[1])?.let { resourcePathById[it] }
             if (resPath != null) "../$resPath" else match.value
         }
-        return result
     }
 
     private fun rewriteKf8SvgEmbedsAsDataUri(svg: String): String {
+        if (!svg.contains("kindle:embed:", ignoreCase = true)) return svg
         return KINDLE_EMBED_REGEX.replace(svg) { match ->
-            val resId = parseKindleBase32(match.groupValues[1])
-            val resPath = resId?.let { resourcePathById[it] }
+            val resPath = parseKindleBase32(match.groupValues[1])?.let { resourcePathById[it] }
             val slot = resPath?.let { resourceEntries[entryKey(it)] }
             if (resPath != null && slot != null) {
                 val bytes = runCatching { readResourceBytes(slot) }.getOrNull()
                 if (bytes != null && bytes.isNotEmpty()) {
                     val mime = mimeForExtension(resPath.substringAfterLast('.', ""))
-                    val b64 = Base64.getEncoder().encodeToString(bytes)
-                    return@replace "data:$mime;base64,$b64"
+                    return@replace "data:$mime;base64,${Base64.getEncoder().encodeToString(bytes)}"
                 }
             }
             match.value
         }
     }
 
-    private fun mapFlowMimeToExtension(mime: String): String {
-        return when {
-            mime.contains("svg") -> "svg"
-            mime.contains("html") -> "xhtml"
-            mime.contains("xml") -> "xml"
-            else -> "css"
-        }
+    private fun mapFlowMimeToExtension(mime: String): String = when {
+        mime.contains("svg") -> "svg"
+        mime.contains("html") -> "xhtml"
+        mime.contains("xml") -> "xml"
+        else -> "css"
     }
 
-    private fun mimeForExtension(ext: String): String {
-        return when (ext.lowercase()) {
-            "jpg", "jpeg" -> "image/jpeg"
-            "png" -> "image/png"
-            "gif" -> "image/gif"
-            "webp" -> "image/webp"
-            "svg" -> "image/svg+xml"
-            "bmp" -> "image/bmp"
-            else -> "application/octet-stream"
-        }
+    private fun mimeForExtension(ext: String): String = when (ext.lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "gif" -> "image/gif"
+        "webp" -> "image/webp"
+        "svg" -> "image/svg+xml"
+        "bmp" -> "image/bmp"
+        else -> "application/octet-stream"
     }
 
     // endregion
 
-    // region 4. MOBI6 Structure, Splitting & Rewriting
+    // region 4. MOBI6 Structure, Single-Pass Splitting & Rewriting
 
     private fun buildMobi6Structure(): Pair<List<MobiChapterDescriptor>, List<TocNode>> {
-        val totalLen = ensureAllTextIndexed()
-        val ncxRecordIdx = headers.active.resolveRecordIndex(headers.active.ncxIndex)
-        val ncxTable = ncxRecordIdx?.let { IndxParser.parse(pdb, it, headers.active.charset) }
+        val (totalLen, pageBreaks) = indexAndFindMobi6PageBreaks()
+        val ncxTable = headers.active.resolveRecordIndex(headers.active.ncxIndex)
+            ?.let { IndxParser.parse(pdb, it, headers.active.charset) }
 
-        val rawSplitPoints = findMobi6SplitOffsets(totalLen, ncxTable)
+        val rawSplitPoints = if (pageBreaks.isNotEmpty()) {
+            pageBreaks
+        } else {
+            ncxTable?.entries
+                ?.mapNotNull { it.tags[1]?.firstOrNull()?.toLong() }
+                ?.filter { it in 1L until totalLen }
+                ?.distinct()
+                ?.sorted()
+                .orEmpty()
+        }
         val normalizedSlices = buildSafeMobi6Intervals(rawSplitPoints, totalLen)
 
         for ((idx, range) in normalizedSlices.withIndex()) {
@@ -774,14 +774,9 @@ class MobiArchive private constructor(
         val titleBySection = HashMap<Int, String>()
         val tocTree = if (ncxTable != null && ncxTable.entries.isNotEmpty()) {
             buildTocFromNcx(ncxTable) { entry ->
-                val offset = entry.tags[1]?.firstOrNull()?.toLong() ?: return@buildTocFromNcx null
-                findMobi6SectionForOffset(offset)
-            }.also { nodes ->
-                collectFirstTitles(nodes, titleBySection)
-            }
-        } else {
-            emptyList()
-        }
+                entry.tags[1]?.firstOrNull()?.toLong()?.let(::findMobi6SectionForOffset)
+            }.also { collectFirstTitles(it, titleBySection) }
+        } else emptyList()
 
         val descriptors = mobi6Sections.map { sec ->
             MobiChapterDescriptor(
@@ -794,50 +789,105 @@ class MobiArchive private constructor(
         return Pair(descriptors, tocTree)
     }
 
-    private fun findMobi6SplitOffsets(totalLen: Long, ncxTable: IndxTable?): List<Long> {
-        if (totalLen <= 0L) return emptyList()
-
+    /**
+     * 单遍解压并索引全部 MOBI6 正文记录，同时无数组拼接地流式扫描 `<mbp:pagebreak` 分页符。
+     */
+    private fun indexAndFindMobi6PageBreaks(): Pair<Long, List<Long>> = synchronized(decodeLock) {
+        val markerLen = MOBI6_PAGEBREAK_MARKER.length
         val pageBreaks = ArrayList<Long>()
-        val marker = "<mbp:pagebreak"
-        val markerLen = marker.length
-        var carry = ByteArray(0)
-        var carryBaseOffset = 0L
+        val bridgeBuf = ByteArray(markerLen * 2 - 2)
+        var tailLen = 0
+        var totalLen = 0L
 
-        for (recIdx in 0 until indexedRecordCount) {
+        for (recIdx in 0 until recordLengths.size) {
             val recBytes = readDecompressedTextRecord(recIdx)
-            val recStart = recordStartOffsets[recIdx]
-            val combined = if (carry.isEmpty()) recBytes else carry + recBytes
-            val baseOffset = if (carry.isEmpty()) recStart else carryBaseOffset
-
-            var i = 0
-            while (i <= combined.size - markerLen) {
-                if (matchesAsciiIgnoreCase(combined, i, marker)) {
-                    val splitPos = baseOffset + i
-                    if (splitPos > 0L && splitPos < totalLen && (pageBreaks.isEmpty() || splitPos > pageBreaks.last())) {
-                        pageBreaks.add(splitPos)
-                    }
-                    i += markerLen
-                } else {
-                    i++
-                }
+            val recStart = totalLen
+            if (recIdx >= indexedRecordCount) {
+                recordLengths[recIdx] = recBytes.size
+                recordStartOffsets[recIdx + 1] = recStart + recBytes.size
+                indexedRecordCount = recIdx + 1
             }
-
-            val tailLen = minOf(markerLen - 1, combined.size)
-            carry = if (tailLen > 0) combined.copyOfRange(combined.size - tailLen, combined.size) else ByteArray(0)
-            carryBaseOffset = baseOffset + combined.size - tailLen
+            if (recBytes.isNotEmpty()) {
+                if (tailLen > 0) {
+                    scanMobi6BridgePageBreaks(bridgeBuf, tailLen, recBytes, recStart, pageBreaks)
+                }
+                scanMobi6RecordPageBreaks(recBytes, recStart, pageBreaks)
+                tailLen = refreshMobi6TailBuffer(bridgeBuf, tailLen, recBytes, markerLen - 1)
+            }
+            totalLen += recBytes.size
         }
 
-        if (pageBreaks.isNotEmpty()) return pageBreaks
+        while (pageBreaks.isNotEmpty() && pageBreaks.last() >= totalLen) {
+            pageBreaks.removeAt(pageBreaks.size - 1)
+        }
+        Pair(totalLen, pageBreaks)
+    }
 
-        val ncxOffsets = ncxTable?.entries
-            ?.mapNotNull { it.tags[1]?.firstOrNull()?.toLong() }
-            ?.filter { it in 1L until totalLen }
-            ?.distinct()
-            ?.sorted()
-            .orEmpty()
-        if (ncxOffsets.isNotEmpty()) return ncxOffsets
+    private fun scanMobi6BridgePageBreaks(
+        bridgeBuf: ByteArray,
+        tailLen: Int,
+        recBytes: ByteArray,
+        recStart: Long,
+        pageBreaks: MutableList<Long>
+    ) {
+        val marker = MOBI6_PAGEBREAK_MARKER
+        val markerLen = marker.length
+        val headTake = minOf(markerLen - 1, recBytes.size)
+        System.arraycopy(recBytes, 0, bridgeBuf, tailLen, headTake)
+        val bridgeTotal = tailLen + headTake
+        val bridgeBase = recStart - tailLen
+        var j = 0
+        while (j < tailLen && j + markerLen <= bridgeTotal) {
+            if (matchesAsciiIgnoreCase(bridgeBuf, j, marker)) {
+                recordSplitOffset(bridgeBase + j, pageBreaks)
+                j += markerLen
+            } else {
+                j++
+            }
+        }
+    }
 
-        return emptyList()
+    private fun scanMobi6RecordPageBreaks(
+        recBytes: ByteArray,
+        recStart: Long,
+        pageBreaks: MutableList<Long>
+    ) {
+        val marker = MOBI6_PAGEBREAK_MARKER
+        val markerLen = marker.length
+        var i = 0
+        val scanEnd = recBytes.size - markerLen
+        while (i <= scanEnd) {
+            if (recBytes[i] == '<'.code.toByte() && matchesAsciiIgnoreCase(recBytes, i, marker)) {
+                recordSplitOffset(recStart + i, pageBreaks)
+                i += markerLen
+            } else {
+                i++
+            }
+        }
+    }
+
+    private fun recordSplitOffset(splitPos: Long, pageBreaks: MutableList<Long>) {
+        if (splitPos > 0L && (pageBreaks.isEmpty() || splitPos > pageBreaks.last())) {
+            pageBreaks.add(splitPos)
+        }
+    }
+
+    private fun refreshMobi6TailBuffer(
+        bridgeBuf: ByteArray,
+        tailLen: Int,
+        recBytes: ByteArray,
+        maxTail: Int
+    ): Int {
+        val keep = minOf(maxTail, recBytes.size)
+        return if (keep < maxTail && tailLen > 0) {
+            val prevKeep = minOf(tailLen, maxTail - keep)
+            System.arraycopy(bridgeBuf, tailLen - prevKeep, bridgeBuf, 0, prevKeep)
+            System.arraycopy(recBytes, 0, bridgeBuf, prevKeep, keep)
+            prevKeep + keep
+        } else {
+            System.arraycopy(recBytes, recBytes.size - keep, bridgeBuf, 0, keep)
+            keep
+        }
     }
 
     private fun buildSafeMobi6Intervals(splitPoints: List<Long>, totalLen: Long): List<Pair<Long, Long>> {
@@ -845,9 +895,7 @@ class MobiArchive private constructor(
         val rawBoundaries = ArrayList<Long>(splitPoints.size + 2)
         rawBoundaries.add(0L)
         for (pt in splitPoints) {
-            if (pt > rawBoundaries.last() && pt < totalLen) {
-                rawBoundaries.add(pt)
-            }
+            if (pt > rawBoundaries.last() && pt < totalLen) rawBoundaries.add(pt)
         }
         rawBoundaries.add(totalLen)
 
@@ -856,14 +904,11 @@ class MobiArchive private constructor(
             var start = rawBoundaries[i]
             val end = rawBoundaries[i + 1]
             while (end - start > MAX_MOBI6_SECTION_BYTES) {
-                val target = start + MAX_MOBI6_SECTION_BYTES
-                val cut = findParagraphCutNear(target, end)
+                val cut = findParagraphCutNear(start + MAX_MOBI6_SECTION_BYTES, end)
                 result.add(Pair(start, cut))
                 start = cut
             }
-            if (end > start) {
-                result.add(Pair(start, end))
-            }
+            if (end > start) result.add(Pair(start, end))
         }
         return result.ifEmpty { listOf(Pair(0L, totalLen)) }
     }
@@ -872,23 +917,17 @@ class MobiArchive private constructor(
         val windowLen = minOf(8192L, hardEnd - targetOffset)
         if (windowLen <= 0L) return hardEnd
         val slice = readTextSlice(targetOffset, windowLen)
-        val markers = arrayOf("</p>", "</div>", "<br>", "<br/>")
-        for (m in markers) {
+        for (m in PARAGRAPH_CUT_MARKERS) {
             for (i in 0..(slice.size - m.length)) {
-                if (matchesAsciiIgnoreCase(slice, i, m)) {
+                if (slice[i] == '<'.code.toByte() && matchesAsciiIgnoreCase(slice, i, m)) {
                     return targetOffset + i + m.length
                 }
             }
         }
-        // 回退到非 UTF-8 续字节边界，避免截断多字节字符
-        var offset = targetOffset
         for (i in slice.indices) {
-            if ((slice[i].toInt() and 0xC0) != 0x80) {
-                offset = targetOffset + i
-                break
-            }
+            if ((slice[i].toInt() and 0xC0) != 0x80) return targetOffset + i
         }
-        return offset
+        return targetOffset
     }
 
     private fun findMobi6SectionForOffset(byteOffset: Long): Int {
@@ -908,45 +947,45 @@ class MobiArchive private constructor(
 
     private fun renderMobi6Chapter(sectionIndex: Int): ByteArray {
         val spec = mobi6Sections[sectionIndex]
-        val rawBytes = readTextSlice(spec.startOffset, spec.endOffset - spec.startOffset)
-        var html = String(rawBytes, headers.active.charset)
-        html = MBP_PAGEBREAK_REGEX.replace(html, "")
-        html = MOBI6_HEAD_REGEX.replace(html, "")
-        html = MOBI6_WRAPPER_TAG_REGEX.replace(html, "")
-
-        html = MOBI6_RECINDEX_REGEX.replace(html) { match ->
-            val resId = match.groupValues[1].toIntOrNull()
-            val resPath = resId?.let { resourcePathById[it] }
-            if (resPath != null) """src="../$resPath"""" else match.value
+        var html = String(readTextSlice(spec.startOffset, spec.endOffset - spec.startOffset), headers.active.charset)
+        if (html.contains("<mbp:pagebreak", ignoreCase = true)) {
+            html = MBP_PAGEBREAK_REGEX.replace(html, "")
         }
-
-        html = MOBI6_FILEPOS_REGEX.replace(html) { match ->
-            val offset = match.groupValues[1].toLongOrNull()
-            if (offset != null && mobi6Sections.isNotEmpty()) {
-                val targetSec = findMobi6SectionForOffset(offset)
-                """href="part${targetSec.toString().padStart(4, '0')}.xhtml""""
-            } else {
-                match.value
+        if (html.contains("<head", ignoreCase = true)) {
+            html = MOBI6_HEAD_REGEX.replace(html, "")
+        }
+        if (html.contains("<html", ignoreCase = true) ||
+            html.contains("<body", ignoreCase = true) ||
+            html.contains("mbp:frameset", ignoreCase = true)
+        ) {
+            html = MOBI6_WRAPPER_TAG_REGEX.replace(html, "")
+        }
+        if (html.contains("recindex", ignoreCase = true)) {
+            html = MOBI6_RECINDEX_REGEX.replace(html) { match ->
+                val resPath = match.groupValues[1].toIntOrNull()?.let { resourcePathById[it] }
+                if (resPath != null) """src="../$resPath"""" else match.value
             }
         }
-
-        val wrapped = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/></head><body>$html</body></html>"
-        return wrapped.toByteArray(Charsets.UTF_8)
+        if (html.contains("filepos", ignoreCase = true)) {
+            html = MOBI6_FILEPOS_REGEX.replace(html) { match ->
+                val offset = match.groupValues[1].toLongOrNull()
+                if (offset != null && mobi6Sections.isNotEmpty()) {
+                    """href="part${findMobi6SectionForOffset(offset).toString().padStart(4, '0')}.xhtml""""
+                } else match.value
+            }
+        }
+        return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/></head><body>$html</body></html>".toByteArray(Charsets.UTF_8)
     }
 
     // endregion
 
     // region 5. Common Rendering, NCX Tree & Sniffing Helpers
 
-    private fun renderChapterBytes(chapterIndex: Int): ByteArray {
-        return if (isKf8) renderKf8Chapter(chapterIndex) else renderMobi6Chapter(chapterIndex)
-    }
+    private fun renderChapterBytes(chapterIndex: Int): ByteArray =
+        if (isKf8) renderKf8Chapter(chapterIndex) else renderMobi6Chapter(chapterIndex)
 
     private fun ensureHtmlDocument(raw: String): String {
-        val trimmed = raw.trim()
-        if (trimmed.contains("<html", ignoreCase = true) && trimmed.contains("<body", ignoreCase = true)) {
-            return raw
-        }
+        if (raw.contains("<html", ignoreCase = true) && raw.contains("<body", ignoreCase = true)) return raw
         return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/></head><body>$raw</body></html>"
     }
 
@@ -960,7 +999,7 @@ class MobiArchive private constructor(
             val level: Int,
             val targetChapterIndex: Int?,
             val parentIdx: Int?,
-            val children: MutableList<MutableNode> = mutableListOf()
+            val children: MutableList<MutableNode> = ArrayList()
         ) {
             fun toTocNode(): TocNode = TocNode(
                 id = id,
@@ -973,22 +1012,12 @@ class MobiArchive private constructor(
 
         val nodes = ArrayList<MutableNode>(ncx.entries.size)
         for ((idx, entry) in ncx.entries.withIndex()) {
-            val labelOffset = entry.tags[3]?.firstOrNull()
-            val title = labelOffset?.let { ncx.cncx[it] }?.trim()?.takeIf { it.isNotEmpty() }
+            val title = entry.tags[3]?.firstOrNull()?.let { ncx.cncx[it] }?.trim()?.takeIf { it.isNotEmpty() }
                 ?: entry.name.trim().ifEmpty { "Section ${idx + 1}" }
             val depth = (entry.tags[4]?.firstOrNull() ?: 0).coerceAtLeast(0)
             val rawParent = entry.tags[21]?.firstOrNull()
-            val parentIdx = if (rawParent != null && rawParent >= 0 && rawParent < idx) rawParent else null
-            val targetChapter = resolveChapterIndex(entry)
-            nodes.add(
-                MutableNode(
-                    id = "mobi_toc_$idx",
-                    title = title,
-                    level = depth,
-                    targetChapterIndex = targetChapter,
-                    parentIdx = parentIdx
-                )
-            )
+            val parentIdx = if (rawParent != null && rawParent in 0 until idx) rawParent else null
+            nodes.add(MutableNode("mobi_toc_$idx", title, depth, resolveChapterIndex(entry), parentIdx))
         }
 
         val roots = ArrayList<MutableNode>()
@@ -1001,11 +1030,7 @@ class MobiArchive private constructor(
             while (levelStack.isNotEmpty() && levelStack.last().level >= node.level) {
                 levelStack.removeAt(levelStack.size - 1)
             }
-            if (levelStack.isEmpty()) {
-                roots.add(node)
-            } else {
-                levelStack.last().children.add(node)
-            }
+            if (levelStack.isEmpty()) roots.add(node) else levelStack.last().children.add(node)
             levelStack.add(node)
         }
         return roots.map { it.toTocNode() }
@@ -1014,57 +1039,36 @@ class MobiArchive private constructor(
     private fun collectFirstTitles(nodes: List<TocNode>, out: MutableMap<Int, String>) {
         for (node in nodes) {
             val ch = node.targetChapterIndex
-            if (ch != null && !out.containsKey(ch) && node.title.isNotBlank()) {
-                out[ch] = node.title
-            }
-            if (node.children.isNotEmpty()) {
-                collectFirstTitles(node.children, out)
-            }
+            if (ch != null && !out.containsKey(ch) && node.title.isNotBlank()) out[ch] = node.title
+            if (node.children.isNotEmpty()) collectFirstTitles(node.children, out)
         }
     }
 
     private fun isSentinelRecord(prefix: ByteArray): Boolean {
-        if (prefix.size >= 4) {
-            val tag = readAscii(prefix, 0, 4)
-            if (tag in SENTINEL_TAGS) return true
-            if (prefix[0] == 0xE9.toByte() && prefix[1] == 0x8E.toByte() &&
-                prefix[2] == 0x0D.toByte() && prefix[3] == 0x0A.toByte()
-            ) {
-                return true
-            }
+        if (prefix.size < 4) return false
+        if (readAscii(prefix, 0, 4) in SENTINEL_TAGS) return true
+        return prefix[0] == 0xE9.toByte() && prefix[1] == 0x8E.toByte() &&
+            prefix[2] == 0x0D.toByte() && prefix[3] == 0x0A.toByte()
+    }
+
+    private fun hasBytesPrefix(data: ByteArray, minSize: Int, vararg expected: Int): Boolean {
+        if (data.size < minSize) return false
+        for (i in expected.indices) {
+            if ((data[i].toInt() and 0xFF) != expected[i]) return false
         }
-        return false
+        return true
     }
 
     private fun sniffImageExtension(prefix: ByteArray): String? {
-        if (prefix.size >= 3 &&
-            prefix[0] == 0xFF.toByte() && prefix[1] == 0xD8.toByte() && prefix[2] == 0xFF.toByte()
-        ) {
-            return "jpg"
-        }
-        if (prefix.size >= 8 &&
-            prefix[0] == 0x89.toByte() && prefix[1] == 0x50.toByte() &&
-            prefix[2] == 0x4E.toByte() && prefix[3] == 0x47.toByte()
-        ) {
-            return "png"
-        }
-        if (prefix.size >= 6 &&
-            prefix[0] == 'G'.code.toByte() && prefix[1] == 'I'.code.toByte() && prefix[2] == 'F'.code.toByte()
-        ) {
-            return "gif"
-        }
-        if (prefix.size >= 12 &&
-            readAscii(prefix, 0, 4) == "RIFF" && readAscii(prefix, 8, 4) == "WEBP"
-        ) {
-            return "webp"
-        }
-        if (prefix.size >= 2 && prefix[0] == 'B'.code.toByte() && prefix[1] == 'M'.code.toByte()) {
-            return "bmp"
-        }
+        if (hasBytesPrefix(prefix, 3, 0xFF, 0xD8, 0xFF)) return "jpg"
+        if (hasBytesPrefix(prefix, 8, 0x89, 0x50, 0x4E, 0x47)) return "png"
+        if (hasBytesPrefix(prefix, 6, 'G'.code, 'I'.code, 'F'.code)) return "gif"
+        if (prefix.size >= 12 && readAscii(prefix, 0, 4) == "RIFF" && readAscii(prefix, 8, 4) == "WEBP") return "webp"
+        if (prefix.size >= 2 && prefix[0] == 'B'.code.toByte() && prefix[1] == 'M'.code.toByte()) return "bmp"
         val head = readAscii(prefix, 0, minOf(prefix.size, 32)).trimStart()
-        if (head.startsWith("<svg", ignoreCase = true) || head.startsWith("<?xml", ignoreCase = true)) {
-            if (head.contains("svg", ignoreCase = true)) return "svg"
-        }
+        if ((head.startsWith("<svg", ignoreCase = true) || head.startsWith("<?xml", ignoreCase = true)) &&
+            head.contains("svg", ignoreCase = true)
+        ) return "svg"
         return null
     }
 
@@ -1092,29 +1096,25 @@ class MobiArchive private constructor(
         private const val MAX_ENTRY_CACHE_SIZE = 6 * 1024 * 1024
         private const val MAX_MOBI6_SECTION_BYTES = 200 * 1024L
         private const val RESOURCE_SNIFF_BYTES = 32
+        private const val FONT_SNIFF_ZLIB_BYTES = 512
         private const val FONT_XOR_MAX_BYTES = 1040
         private const val MAX_FONT_RECORD_BYTES = 16L * 1024 * 1024
         private const val MAX_KF8_CHAPTER_BYTES = 16L * 1024 * 1024
         private const val MAX_CDIC_RECORDS = 256
+        private const val MOBI6_PAGEBREAK_MARKER = "<mbp:pagebreak"
 
-        private val SENTINEL_TAGS = setOf(
+        private val PARAGRAPH_CUT_MARKERS = arrayOf("</p>", "</div>", "<br>", "<br/>")
+        private val SENTINEL_TAGS = hashSetOf(
             "FLIS", "FCIS", "FDST", "DATP", "SRSC", "RESC", "INDX", "HUFF", "CDIC", "BOUN", "AUDI", "VIDE"
         )
 
         private val FLOW_PATH_REGEX = Regex("""^(?:styles|flows)/flow(\d+)\.(css|svg|xhtml|html|xml)$""")
-
         private val KINDLE_FLOW_REGEX = Regex(
             """kindle:flow:([0-9A-Za-z]+)(?:\?[^"'\s)]*mime=([^&"'\s)]+)[^"'\s)]*|\?[^"'\s)]*)?""",
             RegexOption.IGNORE_CASE
         )
-        private val KINDLE_EMBED_REGEX = Regex(
-            """kindle:embed:([0-9A-Za-z]+)(?:\?[^"'\s)]*)?""",
-            RegexOption.IGNORE_CASE
-        )
-        private val KINDLE_POS_REGEX = Regex(
-            """kindle:pos:fid:([0-9A-Za-z]+):off:([0-9A-Za-z]+)""",
-            RegexOption.IGNORE_CASE
-        )
+        private val KINDLE_EMBED_REGEX = Regex("""kindle:embed:([0-9A-Za-z]+)(?:\?[^"'\s)]*)?""", RegexOption.IGNORE_CASE)
+        private val KINDLE_POS_REGEX = Regex("""kindle:pos:fid:([0-9A-Za-z]+):off:([0-9A-Za-z]+)""", RegexOption.IGNORE_CASE)
 
         private val MBP_PAGEBREAK_REGEX = Regex("""<mbp:pagebreak\b[^>]*/?>""", RegexOption.IGNORE_CASE)
         private val MOBI6_HEAD_REGEX = Regex("""<head\b[^>]*>[\s\S]*?</head>""", RegexOption.IGNORE_CASE)

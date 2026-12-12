@@ -25,11 +25,6 @@ internal fun Element.attrByLocalName(localName: String): String {
     }?.value.orEmpty()
 }
 
-// region 1. Models & Public Entry Contracts
-
-/**
- * EPUB OPF 清单条目描述模型。
- */
 internal data class EpubManifestItem(
     val id: String,
     val href: String,
@@ -38,29 +33,6 @@ internal data class EpubManifestItem(
     val properties: String
 )
 
-/**
- * EPUB Spine 阅读序细化条目模型。
- */
-internal data class EpubSpineItem(
-    val fullPath: String,
-    val idref: String,
-    val linear: Boolean = true,
-    val properties: String? = null
-)
-
-/**
- * EPUB Guide 导航参考条目模型（封面、扉页、目录、版权页、正文起点等）。
- */
-internal data class EpubGuideReference(
-    val type: String,
-    val title: String?,
-    val href: String,
-    val fullPath: String
-)
-
-/**
- * EPUB OPF 包文件解析出的核心元数据与清单集合模型。
- */
 internal data class EpubPackageInfo(
     val title: String,
     val author: String?,
@@ -87,106 +59,106 @@ internal data class EpubPackageInfo(
     val rights: String? = null,
     val pageProgressionDirection: String? = null,
     val primaryWritingMode: String? = null,
-    val renditionLayout: String? = null,
-    val renditionOrientation: String? = null,
-    val renditionSpread: String? = null,
-    val renditionFlow: String? = null,
-    val spineItems: List<EpubSpineItem> = emptyList(),
-    val guideReferences: List<EpubGuideReference> = emptyList(),
     val fileAsTitle: String? = null,
     val fileAsAuthor: String? = null,
-    val imprint: String? = null,
-    val source: String? = null,
     val spineTocId: String? = null
 )
 
-/**
- * 企业级 EPUB 包文件元数据提取解析门面（Facade）。
- *
- * 编排并统一接入三大专职抽取引擎：
- * - [EpubCreatorExtractor]：负责创作者、插画师、译者提取，MARC 映射与中日轻小说内联角色消歧；
- * - [EpubCoverSniffer]：负责 4 级封面图片探测瀑布流（EPUB 3 -> OPF cover -> Guide DOM/SVG/CSS -> Manifest）；
- * - [EpubPublicationExtractor]：负责标题体系、系列卷号、UUID/ISBN、日期、版面流向与纯净简介清洗。
- */
 internal object EpubMetadataParser {
 
     private const val DEFAULT_CONTAINER_PATH = "META-INF/container.xml"
 
-    /**
-     * 解析 OPF 包文件的全部元数据、Manifest 资产清单与 Spine 阅读序。
-     */
+    private class MetadataBuckets {
+        val titles = ArrayList<Element>()
+        val metas = ArrayList<Element>()
+        val creators = ArrayList<Element>()
+        val contributors = ArrayList<Element>()
+        val identifiers = ArrayList<Element>()
+        val dates = ArrayList<Element>()
+        val subjects = ArrayList<Element>()
+        var descriptionEl: Element? = null
+        var publisherEl: Element? = null
+        var extentEl: Element? = null
+        var typeEl: Element? = null
+        var languageEl: Element? = null
+        var rightsEl: Element? = null
+        var relatedLinkHref: String? = null
+
+        fun addElement(el: Element) {
+            when (val tag = el.localTagName().lowercase()) {
+                "title" -> titles.add(el)
+                "meta" -> metas.add(el)
+                "creator" -> creators.add(el)
+                "contributor" -> contributors.add(el)
+                "identifier" -> identifiers.add(el)
+                "date" -> dates.add(el)
+                "subject" -> subjects.add(el)
+                else -> recordScalarElement(tag, el)
+            }
+        }
+
+        private fun recordScalarElement(tag: String, el: Element) {
+            when (tag) {
+                "description" -> if (descriptionEl == null) descriptionEl = el
+                "publisher" -> if (publisherEl == null) publisherEl = el
+                "extent" -> if (extentEl == null) extentEl = el
+                "type" -> if (typeEl == null) typeEl = el
+                "language" -> if (languageEl == null) languageEl = el
+                "rights" -> if (rightsEl == null) rightsEl = el
+                "link" -> if (relatedLinkHref == null && el.attr("rel").equals("related", ignoreCase = true)) {
+                    relatedLinkHref = el.attr("href").trim().ifEmpty { null }
+                }
+            }
+        }
+    }
+
+    private fun collectMetadataBuckets(metadataEl: Element?): MetadataBuckets {
+        val buckets = MetadataBuckets()
+        metadataEl?.allElements?.forEach { el ->
+            if (el !== metadataEl) buckets.addElement(el)
+        }
+        return buckets
+    }
+
     fun parsePackage(archive: EpubArchive, fallbackTitle: String): EpubPackageInfo {
         if (archive.hasUnsupportedDrm()) {
             throw BookDrmProtectedException(fallbackTitle)
         }
-        val opfPath = locateOpfPath(archive)
+        val opfPath = locateOpfPathOrNull(archive)
+            ?: error("Invalid EPUB: package document (.opf) not found")
         val opfDir = if (opfPath.contains('/')) opfPath.substringBeforeLast('/') + "/" else ""
-        val opfContent = archive.readTextLenient(opfPath)
-        val doc = Jsoup.parse(opfContent, "", Parser.xmlParser())
+        val doc = Jsoup.parse(archive.readTextLenient(opfPath), "", Parser.xmlParser())
 
-        val uniqueIdRef = doc.selectFirst("*|package")?.attr("unique-identifier")?.trim()
-        val metadataEl = doc.selectFirst("*|package > *|metadata, *|metadata")
-        val titles = metadataEl?.select("*|title").orEmpty()
-        val metas = metadataEl?.select("*|meta").orEmpty()
-        val creators = metadataEl?.select("*|creator").orEmpty()
-        val contributors = metadataEl?.select("*|contributor").orEmpty()
-        val identifiers = metadataEl?.select("*|identifier").orEmpty()
+        val packageEl = doc.selectFirst("*|package")
+        val uniqueIdRef = packageEl?.attr("unique-identifier")?.trim()
+        val metadataEl = packageEl?.children()?.firstOrNull { it.localTagName().equals("metadata", ignoreCase = true) }
+            ?: doc.selectFirst("*|metadata")
+        val buckets = collectMetadataBuckets(metadataEl)
 
-        val rawUniqueId = if (!uniqueIdRef.isNullOrEmpty()) {
-            identifiers.firstOrNull { it.attr("id").equals(uniqueIdRef, ignoreCase = true) }?.text()?.trim()
-        } else {
-            null
-        } ?: identifiers.firstOrNull()?.text()?.trim()
+        val rawUniqueId = resolveRawUniqueId(uniqueIdRef, buckets.identifiers)
         archive.setPublicationUniqueIdentifier(rawUniqueId)
 
-        val refiningMetas = EpubCreatorExtractor.extractRefiningMetas(metas)
+        val refiningMetas = EpubCreatorExtractor.extractRefiningMetas(buckets.metas)
+        val titlesResult = EpubPublicationExtractor.extractTitles(
+            buckets.titles, buckets.metas, refiningMetas, fallbackTitle
+        )
+        val creatorsResult = EpubCreatorExtractor.extractCreators(
+            buckets.creators, buckets.contributors, buckets.metas, refiningMetas
+        )
+        val description = buckets.descriptionEl?.let { el ->
+            EpubPublicationExtractor.cleanDescription(if (el.children().isEmpty()) el.text() else el.html())
+        }
+        val seriesResult = EpubPublicationExtractor.extractSeries(buckets.metas, refiningMetas)
+        val publisher = buckets.publisherEl?.text()?.let(EpubPublicationExtractor::cleanText)
+            ?: EpubPublicationExtractor.extractPublisher(null, buckets.metas)
+        val publishDate = EpubPublicationExtractor.extractPublishDateFromList(buckets.dates, buckets.metas)
+        val sourceUrl = buckets.relatedLinkHref
+            ?: doc.selectFirst("*|link[rel=related][href]")?.attr("href")?.trim()?.ifEmpty { null }
 
-        // 1. 标题、副标题与原版标题解析
-        val titlesResult = EpubPublicationExtractor.extractTitles(titles, metas, refiningMetas, fallbackTitle)
-
-        // 2. 创作者与多角色隔离提取 (著者/插画/译者/假名读音)
-        val creatorsResult = EpubCreatorExtractor.extractCreators(creators, contributors, metas, refiningMetas)
-
-        // 3. 简介清洗（保留段落与换行，实体反转义）
-        val description = EpubPublicationExtractor.extractDescription(metadataEl)
-
-        // 4. 系列与卷号提取
-        val seriesResult = EpubPublicationExtractor.extractSeries(metas, refiningMetas)
-
-        // 5. 出版信息与体量形态
-        val publisher = EpubPublicationExtractor.extractPublisher(metadataEl, metas)
-        val publishDate = EpubPublicationExtractor.extractPublishDate(metadataEl, metas)
-        val extent = metadataEl?.selectFirst("*|extent")?.text()?.let { EpubPublicationExtractor.cleanText(it) }
-        val publicationType = metadataEl?.selectFirst("*|type")?.text()?.let { EpubPublicationExtractor.cleanText(it) }
-        val sourceUrl = doc.selectFirst("*|link[rel=related][href]")?.attr("href")?.trim()?.ifEmpty { null }
-        val isbn = EpubPublicationExtractor.extractIsbn(identifiers, metas)
-        val language = EpubPublicationExtractor.extractLanguage(metadataEl?.selectFirst("*|language")?.text())
-        val subjects = EpubPublicationExtractor.extractSubjects(metadataEl?.select("*|subject").orEmpty())
-        val rights = metadataEl?.selectFirst("*|rights")?.text()?.let { EpubPublicationExtractor.cleanText(it) }
-        val imprint = EpubPublicationExtractor.extractImprint(metadataEl, metas)
-        val source = EpubPublicationExtractor.extractSource(doc, metadataEl)
-
-        // 6. Manifest 资产清单解析
         val manifest = EpubCoverSniffer.parseManifest(doc, opfDir)
-
-        // 7. Spine 阅读顺序与细化条目
-        val spineExtractResult = extractSpine(doc, manifest)
-
-        // 8. 图书全局确定性唯一标识符 bookUuid
-        val bookUuid = EpubPublicationExtractor.extractBookUuid(doc)
-
-        // 9. 4 级封面图片探测瀑布流 (EPUB 3 -> OPF cover -> Guide XHTML/SVG/CSS -> Manifest)
-        val coverPath = EpubCoverSniffer.findCoverPath(doc, manifest, archive, opfDir)
-
-        // 10. Rendition 版面外观与流向
-        val spineEl = doc.selectFirst("*|package > *|spine, *|spine")
-        val rendition = EpubPublicationExtractor.extractRendition(metas, spineEl)
-        val pageProgressionDirection = spineExtractResult.pageProgressionDirection ?: rendition.pageProgressionDirection
-
-        // 11. Guide 导航参考表提取
-        val guideEl = doc.selectFirst("*|package > *|guide, *|guide")
-        val guideMap = EpubPublicationExtractor.extractGuideReferences(guideEl, opfDir)
-        val guideReferences = guideMap.values.toList()
+        val spineEl = packageEl?.children()?.firstOrNull { it.localTagName().equals("spine", ignoreCase = true) }
+            ?: doc.selectFirst("*|spine")
+        val spineResult = extractSpine(spineEl, manifest)
 
         return EpubPackageInfo(
             title = titlesResult.mainTitle,
@@ -194,60 +166,48 @@ internal object EpubMetadataParser {
             description = description,
             series = seriesResult.name,
             seriesPosition = seriesResult.position,
-            bookUuid = bookUuid,
-            coverPath = coverPath,
+            bookUuid = EpubPublicationExtractor.extractBookUuid(uniqueIdRef, buckets.identifiers),
+            coverPath = EpubCoverSniffer.findCoverPath(doc, manifest, archive, opfDir, buckets.metas),
             opfDir = opfDir,
             manifest = manifest,
-            spine = spineExtractResult.spinePaths,
+            spine = spineResult.spinePaths,
             originalTitle = titlesResult.originalTitle,
             subtitle = titlesResult.subtitle,
             illustrator = creatorsResult.illustrator,
             translator = creatorsResult.translator,
             publisher = publisher,
             publishDate = publishDate,
-            extent = extent,
-            publicationType = publicationType,
+            extent = buckets.extentEl?.text()?.let(EpubPublicationExtractor::cleanText),
+            publicationType = buckets.typeEl?.text()?.let(EpubPublicationExtractor::cleanText),
             sourceUrl = sourceUrl,
-            isbn = isbn,
-            language = language,
-            subjects = subjects,
-            rights = rights,
-            pageProgressionDirection = pageProgressionDirection,
-            primaryWritingMode = rendition.primaryWritingMode,
-            renditionLayout = rendition.renditionLayout,
-            renditionOrientation = rendition.renditionOrientation,
-            renditionSpread = rendition.renditionSpread,
-            renditionFlow = rendition.renditionFlow,
-            spineItems = spineExtractResult.spineItems,
-            guideReferences = guideReferences,
+            isbn = EpubPublicationExtractor.extractIsbn(buckets.identifiers, buckets.metas),
+            language = EpubPublicationExtractor.extractLanguage(buckets.languageEl?.text()),
+            subjects = EpubPublicationExtractor.extractSubjects(buckets.subjects),
+            rights = buckets.rightsEl?.text()?.let(EpubPublicationExtractor::cleanText),
+            pageProgressionDirection = spineResult.pageProgressionDirection
+                ?: EpubPublicationExtractor.extractPageProgressionDirection(buckets.metas, spineEl),
+            primaryWritingMode = EpubPublicationExtractor.extractPrimaryWritingMode(buckets.metas),
             fileAsTitle = titlesResult.fileAsTitle,
             fileAsAuthor = creatorsResult.fileAsAuthor,
-            imprint = imprint,
-            source = source,
-            spineTocId = spineExtractResult.tocId
+            spineTocId = spineResult.tocId
         )
     }
 
-    /**
-     * 从 OPF 文档中提取确定性全局图书 UUID。
-     */
+    private fun resolveRawUniqueId(uniqueIdRef: String?, identifiers: List<Element>): String? {
+        val matched = if (!uniqueIdRef.isNullOrEmpty()) {
+            identifiers.firstOrNull { it.attr("id").equals(uniqueIdRef, ignoreCase = true) }?.text()?.trim()
+        } else null
+        return matched ?: identifiers.firstOrNull()?.text()?.trim()
+    }
+
     fun extractBookUuid(doc: Document): String = EpubPublicationExtractor.extractBookUuid(doc)
 
-    /**
-     * 极速嗅探 EPUB 归档内部的封面图片相对路径，避免解析全书章节。
-     */
     fun findCoverPath(archive: EpubArchive): String? = EpubCoverSniffer.findCoverPath(archive)
 
-    // endregion
-
-    // region 2. Package Orchestration & Container Resolution
-
-    /**
-     * 容错定位 EPUB 归档内部的 OPF 包文件规范相对路径。
-     */
     internal fun locateOpfPathOrNull(archive: EpubArchive): String? {
         val containerXml = archive.readTextOrNull(DEFAULT_CONTAINER_PATH)
-            ?: archive.findFirstEntry { it.equals(DEFAULT_CONTAINER_PATH, ignoreCase = true) }?.let { archive.readTextOrNull(it) }
+            ?: archive.findFirstEntry { it.equals(DEFAULT_CONTAINER_PATH, ignoreCase = true) }
+                ?.let { archive.readTextOrNull(it) }
 
         if (containerXml != null) {
             val doc = Jsoup.parse(containerXml, "", Parser.xmlParser())
@@ -259,29 +219,20 @@ internal object EpubMetadataParser {
                 val rawFullPath = rf.attr("full-path").trim()
                 if (rawFullPath.isEmpty()) continue
                 val cleaned = ReaderPathMath.safeDecodeUrl(rawFullPath.replace('\\', '/').removePrefix("/"))
-                val normalized = ReaderPathMath.normalizePath(cleaned)
-                val resolved = archive.resolveEntryPath(normalized)
-                if (resolved != null) {
-                    return resolved
-                }
+                val resolved = archive.resolveEntryPath(ReaderPathMath.normalizePath(cleaned))
+                if (resolved != null) return resolved
             }
         }
-
         return archive.findFirstEntry { it.endsWith(".opf", ignoreCase = true) }
     }
 
-    private fun locateOpfPath(archive: EpubArchive): String =
-        locateOpfPathOrNull(archive) ?: error("Invalid EPUB: package document (.opf) not found")
-
     private data class SpineExtractResult(
         val spinePaths: List<String>,
-        val spineItems: List<EpubSpineItem>,
         val pageProgressionDirection: String?,
         val tocId: String?
     )
 
-    private fun extractSpine(doc: Document, manifest: Map<String, EpubManifestItem>): SpineExtractResult {
-        val spineEl = doc.selectFirst("*|package > *|spine, *|spine")
+    private fun extractSpine(spineEl: Element?, manifest: Map<String, EpubManifestItem>): SpineExtractResult {
         val direction = spineEl?.attr("page-progression-direction")?.trim()?.lowercase()?.ifEmpty { null }
         val tocId = spineEl?.attr("toc")?.trim()?.ifEmpty { null }
 
@@ -289,22 +240,17 @@ internal object EpubMetadataParser {
             manifest.entries.associateBy({ it.key.lowercase() }, { it.value })
         }
 
-        val spinePaths = mutableListOf<String>()
-        val spineItems = mutableListOf<EpubSpineItem>()
-
-        for (itemref in doc.select("*|spine > *|itemref, *|itemref")) {
-            val idref = itemref.attr("idref").trim()
-            val linearAttr = itemref.attr("linear").trim()
-            val linear = !linearAttr.equals("no", ignoreCase = true)
-            val properties = itemref.attr("properties").trim().ifEmpty { null }
-            val item = manifest[idref] ?: manifestIgnoreCase[idref.lowercase()]
-            if (item != null) {
-                spinePaths.add(item.fullPath)
-                spineItems.add(EpubSpineItem(item.fullPath, idref, linear, properties))
+        val spinePaths = ArrayList<String>()
+        if (spineEl != null) {
+            for (child in spineEl.children()) {
+                if (!child.localTagName().equals("itemref", ignoreCase = true)) continue
+                val idref = child.attr("idref").trim()
+                val item = manifest[idref] ?: manifestIgnoreCase[idref.lowercase()]
+                if (item != null) {
+                    spinePaths.add(item.fullPath)
+                }
             }
         }
-        return SpineExtractResult(spinePaths, spineItems, direction, tocId)
+        return SpineExtractResult(spinePaths, direction, tocId)
     }
-
-    // endregion
 }

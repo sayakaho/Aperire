@@ -5,6 +5,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileInputStream
 import java.nio.charset.Charset
 
 class TxtParserTest {
@@ -67,10 +69,6 @@ class TxtParserTest {
             "<p>&#39;剑客&#39;独行 &amp; 远望。</p>" +
             "</section>"
         assertEquals(expected, html)
-
-        val doc = TxtParser.wrapHtmlDocument("第一章 <风起 & 云涌>", html)
-        assertTrue(doc.startsWith("<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><title>第一章 &lt;风起 &amp; 云涌&gt;</title></head><body>"))
-        assertTrue(doc.endsWith("</body></html>"))
     }
 
     @Test
@@ -146,11 +144,13 @@ class TxtParserTest {
             assertEquals("第一章 迎难而上", chapters[1].title)
             assertEquals("第二章 至高无上", chapters[2].title)
 
-            val ch1Html = TxtParser.loadChapterHtml(
-                inputStreamProvider = { ByteArrayInputStream(fullBytes) },
-                charsetName = charset.name(),
-                chapter = chapters[1]
-            )
+            val tmp = File.createTempFile("txt_utf16_", ".txt").apply {
+                writeBytes(fullBytes)
+                deleteOnExit()
+            }
+            val ch1Html = FileInputStream(tmp).channel.use { ch ->
+                TxtParser.loadChapterHtml(ch, charset.name(), chapters[1])
+            }
             assertTrue(ch1Html.contains("<section class=\"mr-chapter\" id=\"chapter-1\" data-chapter-index=\"1\">"))
             assertTrue(ch1Html.contains("<h2>第一章 迎难而上</h2>"))
             assertTrue(ch1Html.contains("<p>她是最强剑客，凌驾于九天之上。</p>"))
@@ -168,23 +168,25 @@ class TxtParserTest {
         val chapters = TxtParser.extractChaptersWithCount(ByteArrayInputStream(bytes), Charsets.UTF_8).chapters
         assertEquals(1, chapters.size)
 
-        val snippet = TxtParser.loadChapterSnippet(
-            inputStreamProvider = { ByteArrayInputStream(bytes) },
-            charsetName = "UTF-8",
-            chapter = chapters[0],
-            maxLength = 10
-        )
+        val tmp = File.createTempFile("txt_snippet_", ".txt").apply {
+            writeBytes(bytes)
+            deleteOnExit()
+        }
+        val snippet = FileInputStream(tmp).channel.use { ch ->
+            TxtParser.loadChapterSnippet(ch, "UTF-8", chapters[0], maxLength = 10)
+        }
         assertEquals("这是第一段内容，用来", snippet)
 
         val textNoTitle = "没有标题的第一段内容\n第二段内容"
         val bytesNoTitle = textNoTitle.toByteArray(Charsets.UTF_8)
         val chaptersNoTitle = TxtParser.extractChaptersWithCount(ByteArrayInputStream(bytesNoTitle), Charsets.UTF_8).chapters
-        val snippetNoTitle = TxtParser.loadChapterSnippet(
-            inputStreamProvider = { ByteArrayInputStream(bytesNoTitle) },
-            charsetName = "UTF-8",
-            chapter = chaptersNoTitle[0],
-            maxLength = 6
-        )
+        val tmpNoTitle = File.createTempFile("txt_snippet_notitle_", ".txt").apply {
+            writeBytes(bytesNoTitle)
+            deleteOnExit()
+        }
+        val snippetNoTitle = FileInputStream(tmpNoTitle).channel.use { ch ->
+            TxtParser.loadChapterSnippet(ch, "UTF-8", chaptersNoTitle[0], maxLength = 6)
+        }
         assertEquals("没有标题的第", snippetNoTitle)
     }
 
@@ -195,5 +197,14 @@ class TxtParserTest {
         // 切断最后 1 或 2 字节（处于末尾多字节汉字内部）
         val truncated = bytes.copyOf(bytes.size - 1)
         assertEquals(Charsets.UTF_8, TxtParser.detectCharset(truncated))
+    }
+
+    @Test
+    fun testUtf8FastValidatorRejectsOverlongAndSurrogateSequences() {
+        assertTrue(isValidUtf8("Hello 世界 🌍".toByteArray(Charsets.UTF_8)))
+        // Overlong 2-byte encoding of ASCII '/' (0xC0 0xAF)
+        assertTrue(!isValidUtf8(byteArrayOf(0xC0.toByte(), 0xAF.toByte())))
+        // UTF-16 surrogate U+D800 encoded in UTF-8 (0xED 0xA0 0x80)
+        assertTrue(!isValidUtf8(byteArrayOf(0xED.toByte(), 0xA0.toByte(), 0x80.toByte())))
     }
 }
