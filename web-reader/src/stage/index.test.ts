@@ -1252,4 +1252,33 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         expect(manager.isStageSettled()).toBe(true);
         expect(manager.scrollToAnchor('missing-id')).toBe(false);
     });
+
+    it('should route handleDragEnd to Bridge.onPageTurnRequest when native page turn animation is active', async () => {
+        readerStore.update('layout', { mode: 'paged', animation: 'cover', progression: 'ltr' });
+        manager.cache.set(0, buildChapterBundle(0));
+        const navPromise = manager.navigate({ requestId: 33, chapterIndex: 0 });
+        await harness.flushAllRafs();
+        await navPromise;
+
+        harness.outboundEvents.length = 0;
+        const turnNextSpy = spyOn(manager, 'turnNextPage');
+        const turnPrevSpy = spyOn(manager, 'turnPrevPage');
+
+        manager.handleDragEnd(-220, 120);
+        manager.handleDragEnd(220, 120);
+
+        expect(turnNextSpy).not.toHaveBeenCalled();
+        expect(turnPrevSpy).not.toHaveBeenCalled();
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'PAGE_TURN_REQUEST',
+            data: { forward: true, tapFractionX: 0.5, tapFractionY: 0.5 }
+        });
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'PAGE_TURN_REQUEST',
+            data: { forward: false, tapFractionX: 0.5, tapFractionY: 0.5 }
+        });
+
+        turnNextSpy.mockRestore();
+        turnPrevSpy.mockRestore();
+    });
 });

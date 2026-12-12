@@ -208,24 +208,38 @@ describe('motion.ts WAAPI Generation Guard & Cancellation Specifications', () =>
         expect(endedSpringBack).toBe(false);
     });
 
-    it('should reset layers synchronously without WAAPI animation when executeSpringBackTransition uses animType none', async () => {
-        const stageMock = createMockElement('stage');
-        let started = false;
-        let ended = false;
+    it('should reset layers synchronously without WAAPI animation when executeSpringBackTransition uses animType none or native-owned', async () => {
+        for (const animType of ['none', 'cover', 'fade', 'curl'] as const) {
+            const stageMock = createMockElement(`stage-sb-${animType}`);
+            let started = false;
+            let ended = false;
 
-        await executeSpringBackTransition({
-            stage: stageMock.el,
-            baseTranslateX: -416,
-            dragDx: -60,
-            animType: 'none',
-            onStartAnimation: () => { started = true; },
-            onEndAnimation: () => { ended = true; },
-        });
+            await executeSpringBackTransition({
+                stage: stageMock.el,
+                baseTranslateX: -416,
+                dragDx: -60,
+                animType,
+                onStartAnimation: () => { started = true; },
+                onEndAnimation: () => { ended = true; },
+            });
 
-        expect(stageMock.animateCalls.length).toBe(0);
-        expect(stageMock.el.style.transform).toBe('translate3d(-416px, 0, 0)');
-        expect(started).toBe(false);
-        expect(ended).toBe(false);
+            expect(stageMock.animateCalls.length).toBe(0);
+            expect(stageMock.el.style.transform).toBe('translate3d(-416px, 0, 0)');
+            expect(started).toBe(false);
+            expect(ended).toBe(false);
+        }
+    });
+
+    it('should ignore applyDragFollow for none and native-owned page turn animations', () => {
+        for (const animType of ['none', 'cover', 'fade', 'curl'] as const) {
+            const stageMock = createMockElement(`stage-drag-${animType}`);
+            stageMock.el.style.transform = 'translate3d(-416px, 0, 0)';
+
+            applyDragFollow(stageMock.el, -416, -80, animType);
+
+            expect(stageMock.el.style.transform).toBe('translate3d(-416px, 0, 0)');
+            expect(stageMock.el.style.willChange).toBe('');
+        }
     });
 
     it('should cancel running WAAPI animations on stage in resetAnimationLayers', async () => {

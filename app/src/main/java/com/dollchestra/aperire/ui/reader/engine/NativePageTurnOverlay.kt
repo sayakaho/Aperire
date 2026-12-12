@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -70,11 +71,12 @@ internal fun NativePageTurnOverlay(
     val bitmap = transition.bitmap
     val imageBitmap = transition.imageBitmap
 
-    Canvas(modifier = modifier.fillMaxSize()) {
+    Canvas(modifier = modifier.fillMaxSize().clipToBounds()) {
         if (bitmap.isRecycled || size.width <= 1f || size.height <= 1f) return@Canvas
 
+        val effectiveProgress = if (transition.isWebUnderlayReady) transition.progress else 0f
         val visualReveal = PageTurnMath.toVisualRevealFraction(
-            progress = transition.progress,
+            progress = effectiveProgress,
             layerMode = transition.layerMode,
         )
         val fromRightEdge = PageTurnMath.isRightEdgeMotion(
@@ -173,12 +175,16 @@ private fun DrawScope.drawCoverPageTurn(
         viewportWidth = w,
         fromRightEdge = fromRightEdge,
     )
+    val drawOffsetX = offsetX.roundToInt()
+    val drawW = w.roundToInt()
+    val drawH = h.roundToInt()
+    val edgeX = if (fromRightEdge) (drawOffsetX + drawW).toFloat() else drawOffsetX.toFloat()
 
     val maxScrimAlpha = if (isDark) 0.28f else 0.14f
     val scrimAlpha = (1f - visualReveal).coerceIn(0f, 1f) * maxScrimAlpha
     if (scrimAlpha > 0.002f) {
-        val exposedLeft = if (fromRightEdge) (w + offsetX).coerceIn(0f, w) else 0f
-        val exposedRight = if (fromRightEdge) w else offsetX.coerceIn(0f, w)
+        val exposedLeft = if (fromRightEdge) edgeX.coerceIn(0f, w) else 0f
+        val exposedRight = if (fromRightEdge) w else edgeX.coerceIn(0f, w)
         if (exposedRight > exposedLeft) {
             drawRect(
                 color = Color.Black,
@@ -191,8 +197,8 @@ private fun DrawScope.drawCoverPageTurn(
 
     drawImage(
         image = imageBitmap,
-        dstOffset = IntOffset(offsetX.roundToInt(), 0),
-        dstSize = IntSize(w.roundToInt(), h.roundToInt()),
+        dstOffset = IntOffset(drawOffsetX, 0),
+        dstSize = IntSize(drawW, drawH),
     )
 
     val edgeIntensity = ((visualReveal / 0.05f).coerceIn(0f, 1f)) * (((1f - visualReveal) / 0.08f).coerceIn(0f, 1f))
@@ -201,13 +207,11 @@ private fun DrawScope.drawCoverPageTurn(
         val farAlpha = (if (isDark) 0.24f else 0.11f) * edgeIntensity
 
         if (fromRightEdge) {
-            val edgeX = w + offsetX
             translate(left = edgeX) {
                 drawRect(brush = shadows.rightEdgeFar, size = Size(shadows.farWidth, h), alpha = farAlpha)
                 drawRect(brush = shadows.rightEdgeNear, size = Size(shadows.nearWidth, h), alpha = nearAlpha)
             }
         } else {
-            val edgeX = offsetX
             translate(left = edgeX - shadows.farWidth) {
                 drawRect(brush = shadows.leftEdgeFar, size = Size(shadows.farWidth, h), alpha = farAlpha)
             }

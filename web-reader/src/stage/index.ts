@@ -6,7 +6,7 @@ import { ScrollLayout } from './scroll-layout';
 import { ChapterCache, parseChapterSection } from './cache';
 import { annotateSectionIfEnabled } from './blank-lines';
 import { Bridge } from '../bridge';
-import { readerStore, getMetadata, isPaged, isVerticalWriting, isRtlProgression, getScrollStepFraction, isScrollGuideLineEnabled } from '../store';
+import { readerStore, getMetadata, isPaged, isVerticalWriting, isRtlProgression, getScrollStepFraction, isScrollGuideLineEnabled, usesNativePageTurnAnimation } from '../store';
 import { subscribeViewportResize, upsertHeadStyle } from '../theme';
 import {
     ensureImagesLoaded,
@@ -964,9 +964,17 @@ export class StageManager {
         const forwardVel = velocity * sign;
 
         if ((forwardDx > threshold || forwardVel > 0.40) && forwardDx > 0) {
-            this.turnNextPage(dx, Math.abs(velocity));
+            if (usesNativePageTurnAnimation()) {
+                Bridge.onPageTurnRequest(true, 0.5, 0.5);
+            } else {
+                this.turnNextPage(dx, Math.abs(velocity));
+            }
         } else if ((forwardDx < -threshold || forwardVel < -0.40) && forwardDx < 0) {
-            this.turnPrevPage(dx, Math.abs(velocity));
+            if (usesNativePageTurnAnimation()) {
+                Bridge.onPageTurnRequest(false, 0.5, 0.5);
+            } else {
+                this.turnPrevPage(dx, Math.abs(velocity));
+            }
         } else {
             this.springBack(dx);
         }

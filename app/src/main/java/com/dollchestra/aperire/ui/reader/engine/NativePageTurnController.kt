@@ -53,9 +53,11 @@ internal class ActivePageTurnState(
     val bitmap: Bitmap,
     initialProgress: Float,
     initialAnchorYFraction: Float,
+    initialWebUnderlayReady: Boolean = layerMode == PageTurnLayerMode.OverlayIn,
 ) {
     var progress: Float by mutableFloatStateOf(initialProgress)
     var anchorYFraction: Float by mutableFloatStateOf(initialAnchorYFraction)
+    var isWebUnderlayReady: Boolean by mutableStateOf(initialWebUnderlayReady)
     var isHoldingForWebPaint: Boolean = false
     val imageBitmap: ImageBitmap by lazy(LazyThreadSafetyMode.NONE) { bitmap.asImageBitmap() }
 }
@@ -94,9 +96,8 @@ internal class NativePageTurnController(
         activeBitmapProvider = { activeTransition?.bitmap },
         isCaptureAllowedProvider = { host.isCaptureAllowed },
     )
-    private val progressAnim = Animatable(0f)
-    private var animJob: Job? = null
-    private var holdFallbackJob: Job? = null
+    private val animator = PageTurnAnimator(scope)
+    private val paintGate = WebPaintSyncGate(scope)
 
     private var knownChapterIndex: Int = -1
     private var knownCurrentPage: Int = 1
@@ -108,7 +109,6 @@ internal class NativePageTurnController(
     private var isDragging: Boolean = false
     private var activeAnimatingToCommit: Boolean? = null
 
-    private var visualStateRequestId: Long = 100L
     private var transitionGeneration: Long = 0L
     private var isDisposed: Boolean = false
 
@@ -148,10 +148,10 @@ internal class NativePageTurnController(
             settleActiveTransitionImmediately()
         }
         val wv = host.webView ?: return
-        if (!isNativeAnimationActive() || !host.isCaptureAllowed) return
+        if (!isNativeAnimationActive() || !host.isCaptureAllowed || !paintGate.isOverlaySurfaceClear) return
         val expected = currentExpectedKey(wv) ?: return
         if (snapshots.currentBitmapFor(expected) == null) {
-            snapshots.captureNow(wv, expected, snapshots.currentGeneration)
+            snapshots.captureNow(wv, expected, snapshots.nextGeneration())
         }
     }
 
@@ -169,7 +169,7 @@ internal class NativePageTurnController(
         if (width <= 1f || height <= 1f) return false
 
         if (activeTransition != null) {
-            settleActiveTransitionImmediately()
+            if (settleActiveTransitionImmediately()) return false
         }
 
         val anim = host.currentAnimation
@@ -184,14 +184,16 @@ internal class NativePageTurnController(
             isRtl = isRtl,
         )
         val anchorY = (currentY / height).coerceIn(0.08f, 0.92f)
+        val needsWebReveal = resolved.first == PageTurnLayerMode.Reveal
 
         transitionGeneration += 1L
+        val gen = transitionGeneration
         isDragging = true
         activeAnimatingToCommit = null
         dragDownX = downX
         dragDownY = downY
 
-        activeTransition = ActivePageTurnState(
+        val state = ActivePageTurnState(
             animation = anim,
             layerMode = resolved.first,
             forward = forward,
@@ -199,10 +201,14 @@ internal class NativePageTurnController(
             bitmap = resolved.second,
             initialProgress = initialProgress,
             initialAnchorYFraction = anchorY,
+            initialWebUnderlayReady = !needsWebReveal,
         )
+        snapshots.cancelPendingCaptures()
+        activateTransition(state)
 
-        if (resolved.first == PageTurnLayerMode.Reveal) {
+        if (needsWebReveal) {
             host.turnWebPage(forward = forward, instant = true, silent = true)
+            awaitWebUnderlayReady(state, gen)
         }
         return true
     }
@@ -252,10 +258,31 @@ internal class NativePageTurnController(
             directedVelocityPxPerSec = directedVelocity,
             density = host.density,
         )
+        val absVelocity = abs(velocityXPxPerSec)
+        if (state.layerMode == PageTurnLayerMode.Reveal && !state.isWebUnderlayReady) {
+            if (shouldCommit) {
+                activeAnimatingToCommit = true
+                paintGate.setPendingUnderlayAction {
+                    animateActiveTo(
+                        state = state,
+                        commit = true,
+                        absVelocityPxPerSec = absVelocity,
+                        viewportWidth = width,
+                        isProgrammaticTap = false,
+                    )
+                }
+            } else {
+                paintGate.cancelRevealWait()
+                activeAnimatingToCommit = false
+                state.progress = 0f
+                completeTransition(state, commit = false, gen = transitionGeneration)
+            }
+            return
+        }
         animateActiveTo(
             state = state,
             commit = shouldCommit,
-            absVelocityPxPerSec = abs(velocityXPxPerSec),
+            absVelocityPxPerSec = absVelocity,
             viewportWidth = width,
             isProgrammaticTap = false,
         )
@@ -285,8 +312,10 @@ internal class NativePageTurnController(
             return
         }
 
-        if (activeTransition != null) {
+        val interruptedWebTurn = if (activeTransition != null) {
             settleActiveTransitionImmediately()
+        } else {
+            false
         }
 
         val expectedKey = currentExpectedKey(wv)
@@ -295,13 +324,21 @@ internal class NativePageTurnController(
             return
         }
 
-        val resolved = resolveTransitionSource(anim, forward, expectedKey)
-        if (resolved != null) {
-            startProgrammaticAnimation(anim, resolved.first, forward, resolved.second, tapFractionY, wv.width.toFloat())
-            return
+        if (!interruptedWebTurn) {
+            val resolved = resolveTransitionSource(anim, forward, expectedKey)
+            if (resolved != null) {
+                startProgrammaticAnimation(anim, resolved.first, forward, resolved.second, tapFractionY, wv.width.toFloat())
+                return
+            }
         }
 
-        captureAndStartProgrammaticTurn(wv, anim, forward, expectedKey, tapFractionY)
+        captureAndStartProgrammaticTurn(
+            webView = wv,
+            anim = anim,
+            forward = forward,
+            tapFractionY = tapFractionY,
+            waitForSurfaceClear = !paintGate.isOverlaySurfaceClear || interruptedWebTurn,
+        )
     }
 
     fun cancelAndClear() {
@@ -315,14 +352,25 @@ internal class NativePageTurnController(
         snapshots.dispose()
     }
 
+    private fun activateTransition(state: ActivePageTurnState) {
+        paintGate.onOverlayMounted()
+        activeTransition = state
+    }
+
+    private fun deactivateTransition() {
+        val wasActive = activeTransition != null
+        activeTransition = null
+        if (wasActive) {
+            paintGate.onOverlayCleared { !isDisposed && activeTransition == null }
+        }
+    }
+
     private fun clearTransitionRuntimeState() {
-        animJob?.cancel()
-        animJob = null
-        holdFallbackJob?.cancel()
-        holdFallbackJob = null
+        animator.cancel()
+        paintGate.cancelAllWaits()
         isDragging = false
         activeAnimatingToCommit = null
-        activeTransition = null
+        deactivateTransition()
     }
 
     // endregion
@@ -344,33 +392,95 @@ internal class NativePageTurnController(
         return snapshots.currentBitmapFor(expectedKey)?.let { PageTurnLayerMode.Reveal to it }
     }
 
+    private fun isProgrammaticCaptureValid(reqGen: Long): Boolean =
+        !isDisposed && snapshots.currentGeneration == reqGen && isIdleForCapture()
+
+    private fun isIdleForCapture(): Boolean = activeTransition == null && !isDragging
+
+    private fun isAnimationEligible(anim: PageTurnAnimation): Boolean =
+        host.currentAnimation == anim && host.isPagedMode && host.isCaptureAllowed
+
+    private fun isTransitionActive(state: ActivePageTurnState, gen: Long): Boolean =
+        !isDisposed && transitionGeneration == gen && activeTransition === state
+
     private fun captureAndStartProgrammaticTurn(
         webView: ReaderWebView,
         anim: PageTurnAnimation,
         forward: Boolean,
-        expectedKey: PageSnapshotKey,
         tapFractionY: Float,
+        waitForSurfaceClear: Boolean,
     ) {
         if (!host.isCaptureAllowed) {
             host.turnWebPage(forward = forward, instant = true, silent = false)
             return
         }
         val reqGen = snapshots.nextGeneration()
-        snapshots.captureNow(webView, expectedKey, reqGen) { captured ->
-            if (isDisposed || snapshots.currentGeneration != reqGen) return@captureNow
-            val canAnimate = captured != null && activeTransition == null && host.currentAnimation == anim
-            if (canAnimate && host.isPagedMode && host.isCaptureAllowed) {
-                startProgrammaticAnimation(
-                    anim = anim,
-                    layerMode = PageTurnLayerMode.Reveal,
-                    forward = forward,
-                    bitmap = captured,
-                    anchorYFraction = tapFractionY,
-                    viewportWidth = webView.width.toFloat(),
-                )
-            } else {
-                host.turnWebPage(forward = forward, instant = true, silent = false)
-            }
+        if (!waitForSurfaceClear) {
+            executeProgrammaticCapture(anim, forward, tapFractionY, reqGen)
+            return
+        }
+        paintGate.postVisualFrames(
+            webView = webView,
+            extraVsyncFrames = 2,
+            isValid = { !isDisposed && snapshots.currentGeneration == reqGen },
+            onReady = { executeProgrammaticCapture(anim, forward, tapFractionY, reqGen) },
+            onFailure = {
+                if (isProgrammaticCaptureValid(reqGen)) {
+                    host.turnWebPage(forward = forward, instant = true, silent = false)
+                }
+            },
+        )
+    }
+
+    private fun executeProgrammaticCapture(
+        anim: PageTurnAnimation,
+        forward: Boolean,
+        tapFractionY: Float,
+        reqGen: Long,
+    ) {
+        if (!isProgrammaticCaptureValid(reqGen)) return
+        val latestWv = host.webView
+        val latestKey = latestWv?.let(::currentExpectedKey)
+        if (latestWv == null || latestKey == null || !isAnimationEligible(anim)) {
+            host.turnWebPage(forward = forward, instant = true, silent = false)
+            return
+        }
+        resolveTransitionSource(anim, forward, latestKey)?.let { cached ->
+            startProgrammaticAnimation(
+                anim = anim,
+                layerMode = cached.first,
+                forward = forward,
+                bitmap = cached.second,
+                anchorYFraction = tapFractionY,
+                viewportWidth = latestWv.width.toFloat(),
+            )
+            return
+        }
+        snapshots.captureNow(latestWv, latestKey, reqGen) { captured ->
+            onProgrammaticCaptureFinished(latestWv, anim, forward, tapFractionY, reqGen, captured)
+        }
+    }
+
+    private fun onProgrammaticCaptureFinished(
+        webView: ReaderWebView,
+        anim: PageTurnAnimation,
+        forward: Boolean,
+        tapFractionY: Float,
+        reqGen: Long,
+        captured: Bitmap?,
+    ) {
+        if (!isProgrammaticCaptureValid(reqGen)) return
+        if (captured != null && isAnimationEligible(anim)) {
+            startProgrammaticAnimation(
+                anim = anim,
+                layerMode = PageTurnLayerMode.Reveal,
+                forward = forward,
+                bitmap = captured,
+                anchorYFraction = tapFractionY,
+                viewportWidth = webView.width.toFloat(),
+            )
+        } else {
+            host.turnWebPage(forward = forward, instant = true, silent = false)
         }
     }
 
@@ -383,7 +493,9 @@ internal class NativePageTurnController(
         viewportWidth: Float,
     ) {
         transitionGeneration += 1L
+        val gen = transitionGeneration
         isDragging = false
+        val needsWebReveal = layerMode == PageTurnLayerMode.Reveal
         val state = ActivePageTurnState(
             animation = anim,
             layerMode = layerMode,
@@ -392,18 +504,31 @@ internal class NativePageTurnController(
             bitmap = bitmap,
             initialProgress = 0f,
             initialAnchorYFraction = anchorYFraction.coerceIn(0.18f, 0.85f),
+            initialWebUnderlayReady = !needsWebReveal,
         )
-        activeTransition = state
-        if (layerMode == PageTurnLayerMode.Reveal) {
+        snapshots.cancelPendingCaptures()
+        activateTransition(state)
+        activeAnimatingToCommit = true
+        if (needsWebReveal) {
             host.turnWebPage(forward = forward, instant = true, silent = true)
+            awaitWebUnderlayReady(state, gen) {
+                animateActiveTo(
+                    state = state,
+                    commit = true,
+                    absVelocityPxPerSec = 0f,
+                    viewportWidth = viewportWidth,
+                    isProgrammaticTap = true,
+                )
+            }
+        } else {
+            animateActiveTo(
+                state = state,
+                commit = true,
+                absVelocityPxPerSec = 0f,
+                viewportWidth = viewportWidth,
+                isProgrammaticTap = true,
+            )
         }
-        animateActiveTo(
-            state = state,
-            commit = true,
-            absVelocityPxPerSec = 0f,
-            viewportWidth = viewportWidth,
-            isProgrammaticTap = true,
-        )
     }
 
     private fun animateActiveTo(
@@ -415,101 +540,16 @@ internal class NativePageTurnController(
     ) {
         val gen = transitionGeneration
         activeAnimatingToCommit = commit
-        animJob?.cancel()
         if (commit) host.performTurnHaptic()
-
-        val target = if (commit) 1f else 0f
-        val start = state.progress
-        val remaining = abs(target - start)
-
-        animJob = scope.launch {
-            progressAnim.snapTo(start)
-            if (remaining <= 0.002f) {
-                state.progress = target
-            } else if (!commit) {
-                runSpringCancelAnimation(state, gen)
-            } else {
-                runCommitAnimation(state, gen, remaining, absVelocityPxPerSec, viewportWidth, isProgrammaticTap)
-            }
-
-            if (transitionGeneration == gen) {
-                completeTransition(state, commit, gen)
-            }
-        }
-    }
-
-    private suspend fun runSpringCancelAnimation(state: ActivePageTurnState, gen: Long) {
-        progressAnim.animateTo(
-            targetValue = 0f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMedium,
-            ),
-        ) {
-            if (transitionGeneration == gen) {
-                state.progress = value
-            }
-        }
-    }
-
-    private suspend fun runCommitAnimation(
-        state: ActivePageTurnState,
-        gen: Long,
-        remaining: Float,
-        absVelocityPxPerSec: Float,
-        viewportWidth: Float,
-        isProgrammaticTap: Boolean,
-    ) {
-        val durationMs = resolveCommitDurationMs(state.animation, remaining, absVelocityPxPerSec, viewportWidth, isProgrammaticTap)
-        val easing = resolveCommitEasing(state.animation)
-        val startAnchorY = state.anchorYFraction
-        val targetAnchorY = if (isProgrammaticTap && state.animation == PageTurnAnimation.Curl) {
-            (startAnchorY + if (startAnchorY >= 0.5f) 0.06f else -0.06f).coerceIn(0.15f, 0.88f)
-        } else {
-            startAnchorY
-        }
-        progressAnim.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = durationMs, easing = easing),
-        ) {
-            if (transitionGeneration == gen) {
-                state.progress = value
-                if (targetAnchorY != startAnchorY) {
-                    state.anchorYFraction = startAnchorY + (targetAnchorY - startAnchorY) * value
-                }
-            }
-        }
-    }
-
-    private fun resolveCommitDurationMs(
-        animation: PageTurnAnimation,
-        remaining: Float,
-        absVelocityPxPerSec: Float,
-        viewportWidth: Float,
-        isProgrammaticTap: Boolean,
-    ): Int {
-        if (isProgrammaticTap) {
-            return when (animation) {
-                PageTurnAnimation.Curl -> CURL_TAP_DURATION_MS
-                PageTurnAnimation.Fade -> FADE_TAP_DURATION_MS
-                else -> COVER_TAP_DURATION_MS
-            }
-        }
-        val isCurl = animation == PageTurnAnimation.Curl
-        return PageTurnMath.computeSettleDurationMs(
-            remainingFraction = remaining,
+        animator.animate(
+            state = state,
+            commit = commit,
             absVelocityPxPerSec = absVelocityPxPerSec,
             viewportWidth = viewportWidth,
-            minMs = MIN_SETTLE_DURATION_MS,
-            maxMs = if (isCurl) MAX_CURL_SETTLE_MS else MAX_COVER_SETTLE_MS,
-            defaultMs = if (isCurl) 290 else 230,
+            isProgrammaticTap = isProgrammaticTap,
+            isCurrent = { transitionGeneration == gen },
+            onFinished = { completeTransition(state, commit, gen) },
         )
-    }
-
-    private fun resolveCommitEasing(animation: PageTurnAnimation): Easing = when (animation) {
-        PageTurnAnimation.Fade -> FastOutSlowInEasing
-        PageTurnAnimation.Curl -> CurlEasing
-        else -> CoverEasing
     }
 
     private fun completeTransition(
@@ -537,7 +577,7 @@ internal class NativePageTurnController(
                     state.isHoldingForWebPaint = true
                     host.turnWebPage(forward = false, instant = true, silent = true)
                     awaitWebPaintThenRelease(gen) {
-                        snapshots.promotePrevToCurrent()
+                        snapshots.promotePrevToCurrent(state.bitmap)
                         clearActiveOverlay(gen)
                         scheduleIdleCapture()
                     }
@@ -546,80 +586,77 @@ internal class NativePageTurnController(
         }
     }
 
-    private fun settleActiveTransitionImmediately() {
-        val state = activeTransition ?: return
+    private fun settleActiveTransitionImmediately(): Boolean {
+        val state = activeTransition ?: return false
         val wasCommitting = activeAnimatingToCommit ?: (state.progress >= PageTurnMath.COMMIT_PROGRESS_THRESHOLD)
         val wasHolding = state.isHoldingForWebPaint
         transitionGeneration += 1L
         clearTransitionRuntimeState()
 
-        if (!wasHolding) {
-            when (state.layerMode) {
-                PageTurnLayerMode.Reveal -> {
+        var didTriggerWebTurn = false
+        when (state.layerMode) {
+            PageTurnLayerMode.Reveal -> {
+                if (!wasHolding) {
                     if (wasCommitting) {
                         if (state.forward) snapshots.promoteCurrentToPrev()
                     } else {
                         host.turnWebPage(forward = !state.forward, instant = true, silent = true)
+                        didTriggerWebTurn = true
                     }
                 }
-                PageTurnLayerMode.OverlayIn -> {
-                    if (wasCommitting) {
+            }
+            PageTurnLayerMode.OverlayIn -> {
+                if (wasCommitting) {
+                    if (!wasHolding) {
                         host.turnWebPage(forward = false, instant = true, silent = true)
-                        snapshots.promotePrevToCurrent()
+                        didTriggerWebTurn = true
                     }
+                    snapshots.promotePrevToCurrent(state.bitmap)
                 }
             }
         }
         scheduleIdleCapture()
+        return didTriggerWebTurn
     }
 
     private fun clearActiveOverlay(gen: Long) {
         if (transitionGeneration != gen) return
-        holdFallbackJob?.cancel()
-        holdFallbackJob = null
+        paintGate.cancelAllWaits()
         activeAnimatingToCommit = null
-        activeTransition = null
+        deactivateTransition()
+    }
+
+    private fun awaitWebUnderlayReady(
+        state: ActivePageTurnState,
+        gen: Long,
+        onReady: (() -> Unit)? = null,
+    ) {
+        paintGate.awaitUnderlayReady(
+            webView = host.webView,
+            isValid = { isTransitionActive(state, gen) },
+            onMarkedReady = { state.isWebUnderlayReady = true },
+            onReady = onReady,
+        )
     }
 
     private fun awaitWebPaintThenRelease(gen: Long, onPainted: () -> Unit) {
-        val wv = host.webView
-        if (wv == null) {
-            onPainted()
-            return
-        }
-        var released = false
-        val releaseOnce = {
-            if (!released && !isDisposed && transitionGeneration == gen) {
-                released = true
-                holdFallbackJob?.cancel()
-                holdFallbackJob = null
-                onPainted()
-            }
-        }
-        holdFallbackJob?.cancel()
-        holdFallbackJob = scope.launch {
-            delay(WEB_PAINT_HANDOFF_TIMEOUT_MS)
-            releaseOnce()
-        }
-        postVisualStateFrames(
-            webView = wv,
-            extraVsyncFrames = 1,
+        paintGate.awaitPaintThenRelease(
+            webView = host.webView,
             isValid = { !isDisposed && transitionGeneration == gen },
-            onReady = releaseOnce,
-            onFailure = releaseOnce,
+            onPainted = onPainted,
         )
     }
 
     private fun scheduleIdleCapture() {
         val canCaptureIdle = !isDisposed && isNativeAnimationActive() && host.isCaptureAllowed
-        if (!canCaptureIdle || activeTransition != null || isDragging) return
+        if (!canCaptureIdle || !isIdleForCapture()) return
         val wv = host.webView ?: return
         val expected = currentExpectedKey(wv) ?: return
         if (snapshots.currentBitmapFor(expected) != null) return
 
         val gen = snapshots.nextGeneration()
         // 等待 2 个 VSync 帧，确保刚退场的封面/指示器/设置 Sheet 与新页都已在 Window Surface 上完成净空合成。
-        postVisualStateFrames(
+        paintGate.postVisualFrames(
             webView = wv,
             extraVsyncFrames = 2,
             isValid = { !isDisposed && snapshots.currentGeneration == gen },
@@ -627,42 +664,8 @@ internal class NativePageTurnController(
         )
     }
 
-    private fun postVisualStateFrames(
-        webView: ReaderWebView,
-        extraVsyncFrames: Int,
-        isValid: () -> Boolean,
-        onReady: () -> Unit,
-        onFailure: (() -> Unit)? = null,
-    ) {
-        val reqId = ++visualStateRequestId
-        runCatching {
-            webView.postVisualStateCallback(
-                reqId,
-                object : WebView.VisualStateCallback() {
-                    override fun onComplete(requestId: Long) {
-                        if (!isValid()) return
-                        postVsyncFrames(extraVsyncFrames, isValid, onReady)
-                    }
-                },
-            )
-        }.onFailure {
-            onFailure?.invoke()
-        }
-    }
-
-    private fun postVsyncFrames(remaining: Int, isValid: () -> Boolean, onReady: () -> Unit) {
-        if (remaining <= 0) {
-            if (isValid()) onReady()
-            return
-        }
-        Choreographer.getInstance().postFrameCallback {
-            if (isValid()) postVsyncFrames(remaining - 1, isValid, onReady)
-        }
-    }
-
     private fun captureAfterVisualFrames(gen: Long) {
-        if (isDisposed || snapshots.currentGeneration != gen) return
-        if (activeTransition != null || isDragging || !host.isCaptureAllowed) return
+        if (!isProgrammaticCaptureValid(gen) || !host.isCaptureAllowed) return
         val latestWv = host.webView ?: return
         val latestKey = currentExpectedKey(latestWv) ?: return
         if (snapshots.currentBitmapFor(latestKey) != null) return
@@ -680,18 +683,291 @@ internal class NativePageTurnController(
             height = webView.height,
         )
     }
+}
 
-    companion object {
-        private const val COVER_TAP_DURATION_MS = 270
-        private const val FADE_TAP_DURATION_MS = 210
-        private const val CURL_TAP_DURATION_MS = 350
-        private const val MIN_SETTLE_DURATION_MS = 130
-        private const val MAX_COVER_SETTLE_MS = 290
-        private const val MAX_CURL_SETTLE_MS = 340
-        private const val WEB_PAINT_HANDOFF_TIMEOUT_MS = 320L
+private class WebPaintSyncGate(
+    private val scope: CoroutineScope,
+) {
+    private var holdFallbackJob: Job? = null
+    private var revealWaitJob: Job? = null
+    private var pendingUnderlayAction: (() -> Unit)? = null
+    private var visualStateRequestId: Long = 100L
+    private var overlaySurfaceEpoch: Long = 0L
 
-        private val CoverEasing = CubicBezierEasing(0.18f, 0.85f, 0.25f, 1.0f)
-        private val CurlEasing = CubicBezierEasing(0.22f, 0.78f, 0.22f, 1.0f)
+    var isOverlaySurfaceClear: Boolean = true
+        private set
+
+    fun onOverlayMounted() {
+        overlaySurfaceEpoch += 1L
+        isOverlaySurfaceClear = false
+    }
+
+    fun onOverlayCleared(isStillCleared: () -> Boolean) {
+        val clearEpoch = ++overlaySurfaceEpoch
+        isOverlaySurfaceClear = false
+        postVsyncFrames(
+            remaining = 2,
+            isValid = { overlaySurfaceEpoch == clearEpoch && isStillCleared() },
+            onReady = { isOverlaySurfaceClear = true },
+        )
+    }
+
+    fun setPendingUnderlayAction(action: () -> Unit) {
+        pendingUnderlayAction = action
+    }
+
+    fun cancelRevealWait() {
+        revealWaitJob?.cancel()
+        revealWaitJob = null
+        pendingUnderlayAction = null
+    }
+
+    fun cancelAllWaits() {
+        holdFallbackJob?.cancel()
+        holdFallbackJob = null
+        cancelRevealWait()
+    }
+
+    fun awaitUnderlayReady(
+        webView: ReaderWebView?,
+        isValid: () -> Boolean,
+        onMarkedReady: () -> Unit,
+        onReady: (() -> Unit)?,
+    ) {
+        pendingUnderlayAction = onReady
+        var completed = false
+        val markReadyOnce = {
+            if (!completed && isValid()) {
+                completed = true
+                revealWaitJob?.cancel()
+                revealWaitJob = null
+                onMarkedReady()
+                val action = pendingUnderlayAction
+                pendingUnderlayAction = null
+                action?.invoke()
+            }
+        }
+        if (webView == null) {
+            markReadyOnce()
+            return
+        }
+        revealWaitJob?.cancel()
+        revealWaitJob = scope.launch {
+            delay(REVEAL_WEB_PAINT_TIMEOUT_MS)
+            markReadyOnce()
+        }
+        postVisualFrames(
+            webView = webView,
+            extraVsyncFrames = 0,
+            isValid = isValid,
+            onReady = markReadyOnce,
+            onFailure = markReadyOnce,
+        )
+    }
+
+    fun awaitPaintThenRelease(
+        webView: ReaderWebView?,
+        isValid: () -> Boolean,
+        onPainted: () -> Unit,
+    ) {
+        if (webView == null) {
+            onPainted()
+            return
+        }
+        var released = false
+        val releaseOnce = {
+            if (!released && isValid()) {
+                released = true
+                holdFallbackJob?.cancel()
+                holdFallbackJob = null
+                onPainted()
+            }
+        }
+        holdFallbackJob?.cancel()
+        holdFallbackJob = scope.launch {
+            delay(WEB_PAINT_HANDOFF_TIMEOUT_MS)
+            releaseOnce()
+        }
+        postVisualFrames(
+            webView = webView,
+            extraVsyncFrames = 1,
+            isValid = isValid,
+            onReady = releaseOnce,
+            onFailure = releaseOnce,
+        )
+    }
+
+    fun postVisualFrames(
+        webView: ReaderWebView,
+        extraVsyncFrames: Int,
+        isValid: () -> Boolean,
+        onReady: () -> Unit,
+        onFailure: (() -> Unit)? = null,
+    ) {
+        postVisualStateFrames(
+            webView = webView,
+            requestId = ++visualStateRequestId,
+            extraVsyncFrames = extraVsyncFrames,
+            isValid = isValid,
+            onReady = onReady,
+            onFailure = onFailure,
+        )
+    }
+}
+
+private const val COVER_TAP_DURATION_MS = 270
+private const val FADE_TAP_DURATION_MS = 210
+private const val CURL_TAP_DURATION_MS = 350
+private const val MIN_SETTLE_DURATION_MS = 130
+private const val MAX_COVER_SETTLE_MS = 290
+private const val MAX_CURL_SETTLE_MS = 340
+private const val REVEAL_WEB_PAINT_TIMEOUT_MS = 120L
+private const val WEB_PAINT_HANDOFF_TIMEOUT_MS = 320L
+
+private val CoverEasing = CubicBezierEasing(0.18f, 0.85f, 0.25f, 1.0f)
+private val CurlEasing = CubicBezierEasing(0.22f, 0.78f, 0.22f, 1.0f)
+
+private class PageTurnAnimator(
+    private val scope: CoroutineScope,
+) {
+    private val progressAnim = Animatable(0f)
+    private var animJob: Job? = null
+
+    fun cancel() {
+        animJob?.cancel()
+        animJob = null
+    }
+
+    fun animate(
+        state: ActivePageTurnState,
+        commit: Boolean,
+        absVelocityPxPerSec: Float,
+        viewportWidth: Float,
+        isProgrammaticTap: Boolean,
+        isCurrent: () -> Boolean,
+        onFinished: () -> Unit,
+    ) {
+        cancel()
+        val target = if (commit) 1f else 0f
+        val start = state.progress
+        val remaining = abs(target - start)
+
+        animJob = scope.launch {
+            progressAnim.snapTo(start)
+            if (remaining <= 0.002f) {
+                state.progress = target
+            } else if (!commit) {
+                runSpringCancel(state, isCurrent)
+            } else {
+                runCommit(state, remaining, absVelocityPxPerSec, viewportWidth, isProgrammaticTap, isCurrent)
+            }
+            if (isCurrent()) onFinished()
+        }
+    }
+
+    private suspend fun runSpringCancel(state: ActivePageTurnState, isCurrent: () -> Boolean) {
+        progressAnim.animateTo(
+            targetValue = 0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+        ) {
+            if (isCurrent()) state.progress = value
+        }
+    }
+
+    private suspend fun runCommit(
+        state: ActivePageTurnState,
+        remaining: Float,
+        absVelocityPxPerSec: Float,
+        viewportWidth: Float,
+        isProgrammaticTap: Boolean,
+        isCurrent: () -> Boolean,
+    ) {
+        val durationMs = resolveCommitDurationMs(state.animation, remaining, absVelocityPxPerSec, viewportWidth, isProgrammaticTap)
+        val easing = resolveCommitEasing(state.animation)
+        val startAnchorY = state.anchorYFraction
+        val targetAnchorY = if (isProgrammaticTap && state.animation == PageTurnAnimation.Curl) {
+            (startAnchorY + if (startAnchorY >= 0.5f) 0.06f else -0.06f).coerceIn(0.15f, 0.88f)
+        } else {
+            startAnchorY
+        }
+        progressAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = durationMs, easing = easing),
+        ) {
+            if (isCurrent()) {
+                state.progress = value
+                if (targetAnchorY != startAnchorY) {
+                    state.anchorYFraction = startAnchorY + (targetAnchorY - startAnchorY) * value
+                }
+            }
+        }
+    }
+}
+
+private fun resolveCommitDurationMs(
+    animation: PageTurnAnimation,
+    remaining: Float,
+    absVelocityPxPerSec: Float,
+    viewportWidth: Float,
+    isProgrammaticTap: Boolean,
+): Int {
+    if (isProgrammaticTap) {
+        return when (animation) {
+            PageTurnAnimation.Curl -> CURL_TAP_DURATION_MS
+            PageTurnAnimation.Fade -> FADE_TAP_DURATION_MS
+            else -> COVER_TAP_DURATION_MS
+        }
+    }
+    val isCurl = animation == PageTurnAnimation.Curl
+    return PageTurnMath.computeSettleDurationMs(
+        remainingFraction = remaining,
+        absVelocityPxPerSec = absVelocityPxPerSec,
+        viewportWidth = viewportWidth,
+        minMs = MIN_SETTLE_DURATION_MS,
+        maxMs = if (isCurl) MAX_CURL_SETTLE_MS else MAX_COVER_SETTLE_MS,
+        defaultMs = if (isCurl) 290 else 230,
+    )
+}
+
+private fun resolveCommitEasing(animation: PageTurnAnimation): Easing = when (animation) {
+    PageTurnAnimation.Fade -> FastOutSlowInEasing
+    PageTurnAnimation.Curl -> CurlEasing
+    else -> CoverEasing
+}
+
+private fun postVisualStateFrames(
+    webView: ReaderWebView,
+    requestId: Long,
+    extraVsyncFrames: Int,
+    isValid: () -> Boolean,
+    onReady: () -> Unit,
+    onFailure: (() -> Unit)? = null,
+) {
+    runCatching {
+        webView.postVisualStateCallback(
+            requestId,
+            object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) {
+                    if (!isValid()) return
+                    postVsyncFrames(extraVsyncFrames, isValid, onReady)
+                }
+            },
+        )
+    }.onFailure {
+        onFailure?.invoke()
+    }
+}
+
+private fun postVsyncFrames(remaining: Int, isValid: () -> Boolean, onReady: () -> Unit) {
+    if (remaining <= 0) {
+        if (isValid()) onReady()
+        return
+    }
+    Choreographer.getInstance().postFrameCallback {
+        if (isValid()) postVsyncFrames(remaining - 1, isValid, onReady)
     }
 }
 
@@ -706,7 +982,7 @@ private class PageSnapshotStore(
     private val mainHandler get() = EngineMainLooper.handler
     private val locationBuffer = IntArray(2)
     private var currentSlot: SnapshotSlot? = null
-    private var prevSlot: SnapshotSlot? = null
+    private val prevSlots = ArrayDeque<SnapshotSlot>()
     private var spareBitmap: Bitmap? = null
     private var isDisposed: Boolean = false
 
@@ -726,43 +1002,57 @@ private class PageSnapshotStore(
         currentSlot?.takeIf { !it.bitmap.isRecycled && it.key == key }?.bitmap
 
     fun prevBitmapFor(currentKey: PageSnapshotKey): Bitmap? {
-        val prev = prevSlot ?: return null
-        if (prev.bitmap.isRecycled) return null
-        val sameChapterAndStyle = prev.key.chapterIndex == currentKey.chapterIndex &&
-            prev.key.totalPages == currentKey.totalPages &&
-            prev.key.styleSignature == currentKey.styleSignature
-        val sameGeometry = prev.key.width == currentKey.width && prev.key.height == currentKey.height
-        return if (sameChapterAndStyle && sameGeometry && prev.key.currentPage == currentKey.currentPage - 1) {
-            prev.bitmap
-        } else {
-            null
+        for (i in prevSlots.lastIndex downTo 0) {
+            val prev = prevSlots[i]
+            if (prev.bitmap.isRecycled) continue
+            val sameChapterAndStyle = prev.key.chapterIndex == currentKey.chapterIndex &&
+                prev.key.totalPages == currentKey.totalPages &&
+                prev.key.styleSignature == currentKey.styleSignature
+            val sameGeometry = prev.key.width == currentKey.width && prev.key.height == currentKey.height
+            if (sameChapterAndStyle && sameGeometry && prev.key.currentPage == currentKey.currentPage - 1) {
+                return prev.bitmap
+            }
         }
+        return null
     }
 
     fun promoteCurrentToPrev() {
         val current = currentSlot ?: return
-        val oldPrev = prevSlot
-        prevSlot = current
         currentSlot = null
-        reclaimOrRecycle(oldPrev?.bitmap, exclude = current.bitmap)
+        val iterator = prevSlots.iterator()
+        while (iterator.hasNext()) {
+            val existing = iterator.next()
+            if (existing.key == current.key) {
+                iterator.remove()
+                reclaimOrRecycle(existing.bitmap, exclude = current.bitmap)
+            }
+        }
+        prevSlots.addLast(current)
+        while (prevSlots.size > MAX_PREV_SLOTS) {
+            val evicted = prevSlots.removeFirst()
+            reclaimOrRecycle(evicted.bitmap, exclude = current.bitmap)
+        }
     }
 
-    fun promotePrevToCurrent() {
-        val prev = prevSlot ?: return
+    fun promotePrevToCurrent(targetBitmap: Bitmap) {
+        val idx = prevSlots.indexOfLast { it.bitmap === targetBitmap }
+        if (idx < 0) return
+        val promoted = prevSlots.removeAt(idx)
         val oldCurrent = currentSlot
-        currentSlot = prev
-        prevSlot = null
-        reclaimOrRecycle(oldCurrent?.bitmap, exclude = prev.bitmap)
+        currentSlot = promoted
+        reclaimOrRecycle(oldCurrent?.bitmap, exclude = promoted.bitmap)
     }
 
     fun invalidate(clearPrev: Boolean) {
         currentGeneration += 1L
-        reclaimOrRecycle(currentSlot?.bitmap, exclude = prevSlot?.bitmap)
+        val oldCurrent = currentSlot
         currentSlot = null
         if (clearPrev) {
-            reclaimOrRecycle(prevSlot?.bitmap)
-            prevSlot = null
+            val oldPrevs = prevSlots.toList()
+            prevSlots.clear()
+            oldPrevs.forEach { reclaimOrRecycle(it.bitmap) }
         }
+        reclaimOrRecycle(oldCurrent?.bitmap)
     }
 
     fun captureNow(
@@ -802,7 +1092,7 @@ private class PageSnapshotStore(
                     }
                     val oldCurrent = currentSlot
                     currentSlot = SnapshotSlot(key, bitmap)
-                    reclaimOrRecycle(oldCurrent?.bitmap, exclude = prevSlot?.bitmap)
+                    reclaimOrRecycle(oldCurrent?.bitmap)
                     onFinished?.invoke(bitmap)
                 },
                 mainHandler,
@@ -817,10 +1107,10 @@ private class PageSnapshotStore(
         isDisposed = true
         currentGeneration += 1L
         currentSlot?.bitmap?.let(::safeRecycle)
-        prevSlot?.bitmap?.let(::safeRecycle)
+        prevSlots.forEach { safeRecycle(it.bitmap) }
+        prevSlots.clear()
         spareBitmap?.let(::safeRecycle)
         currentSlot = null
-        prevSlot = null
         spareBitmap = null
     }
 
@@ -843,7 +1133,7 @@ private class PageSnapshotStore(
         val spare = spareBitmap
         if (spare != null) {
             spareBitmap = null
-            val reusable = !spare.isRecycled && spare !== activeBitmapProvider()
+            val reusable = !spare.isRecycled && !isReferencedBitmap(spare)
             if (reusable && spare.width == width && spare.height == height) {
                 return spare
             }
@@ -856,9 +1146,18 @@ private class PageSnapshotStore(
         }.getOrNull()
     }
 
+    private fun isReferencedBitmap(bitmap: Bitmap): Boolean =
+        bitmap === activeBitmapProvider() ||
+            bitmap === currentSlot?.bitmap ||
+            prevSlots.any { it.bitmap === bitmap }
+
     private fun reclaimOrRecycle(bitmap: Bitmap?, exclude: Bitmap? = null) {
-        if (bitmap == null || bitmap === exclude || bitmap === activeBitmapProvider()) return
+        if (bitmap == null || bitmap === exclude || isReferencedBitmap(bitmap)) return
         if (bitmap.isRecycled) return
+        if (isDisposed) {
+            safeRecycle(bitmap)
+            return
+        }
         if (spareBitmap == null) {
             spareBitmap = bitmap
         } else if (spareBitmap !== bitmap) {
@@ -876,6 +1175,10 @@ private class PageSnapshotStore(
         val key: PageSnapshotKey,
         val bitmap: Bitmap,
     )
+
+    companion object {
+        private const val MAX_PREV_SLOTS = 3
+    }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

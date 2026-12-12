@@ -105,7 +105,7 @@ export function applyDragFollow(
     animType: PageTurnAnimationType,
     baseTranslateY: number = 0
 ): void {
-    if (animType === 'none') return;
+    if (animType === 'none' || isNativePageTurnAnimation(animType)) return;
     bumpStageGeneration(stage);
     cancelActiveAnimations(stage);
     setStageWillChange(stage, 'transform');
@@ -287,7 +287,7 @@ export function executeSpringBackTransition(options: SpringBackOptions): Promise
 
     if (isCurrentGeneration && !isCurrentGeneration()) return Promise.resolve();
 
-    if (animType === 'none') {
+    if (animType === 'none' || isNativePageTurnAnimation(animType)) {
         resetAnimationLayers(stage, baseTranslateX, baseTranslateY);
         return Promise.resolve();
     }
