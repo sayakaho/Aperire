@@ -267,6 +267,48 @@ class SelectableCardGestureUiTest {
         assertEquals(0, parentLongClicks)
     }
 
+    @Test
+    fun pressScaleAnimationPreservesClickAndLongClickBehavior() {
+        var clickCount = 0
+        var longClickCount = 0
+        val soundEffects = mutableListOf<Int>()
+
+        setCardContent(soundEffects) {
+            val interactionSource = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(120.dp)
+                    .testTag("card")
+                    .selectableCardGesture(
+                        interactionSource = interactionSource,
+                        onClick = { clickCount++ },
+                        onLongClick = { longClickCount++ },
+                        pressedScale = 0.94f,
+                        useLongPressCharge = true,
+                    )
+            )
+        }
+
+        composeRule.onNodeWithTag("card").performTouchInput {
+            down(center)
+            advanceEventTime(80L)
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, clickCount)
+        assertEquals(0, longClickCount)
+
+        composeRule.onNodeWithTag("card").performTouchInput {
+            down(center)
+            advanceEventTime(300L)
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, clickCount)
+        assertEquals(1, longClickCount)
+        assertEquals(listOf(SoundEffectConstants.CLICK), soundEffects)
+    }
+
     private fun setCardContent(
         soundEffects: MutableList<Int>,
         content: @Composable () -> Unit,

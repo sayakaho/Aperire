@@ -1,7 +1,9 @@
 package com.dollchestra.aperire.ui.components.book
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,7 +18,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -184,24 +188,14 @@ fun BookImportOriginStatusGlyph(
     val visualKey = remember(origin, isUploading) {
         OriginGlyphVisualKey(origin = origin, isUploading = isUploading)
     }
-    AnimatedContent(
-        targetState = visualKey,
-        transitionSpec = {
-            (scaleIn(
-                animationSpec = MotionTokens.snappyToggle(),
-                initialScale = 0.65f
-            ) + fadeIn(animationSpec = tween(ORIGIN_SWAP_DURATION_MS)))
-                .togetherWith(
-                    scaleOut(
-                        animationSpec = tween(120),
-                        targetScale = 0.65f
-                    ) + fadeOut(animationSpec = tween(120))
-                )
-        },
-        contentAlignment = Alignment.Center,
-        label = "book_origin_status_glyph",
-        modifier = modifier
-    ) { state ->
+    val initialKey = remember { visualKey }
+    var everTransitioned by remember { mutableStateOf(false) }
+    if (!everTransitioned && visualKey != initialKey) {
+        everTransitioned = true
+    }
+
+    @Composable
+    fun RenderGlyph(state: OriginGlyphVisualKey) {
         if (state.isUploading) {
             BookImportOriginWavyProgress(
                 progress = uploadProgress,
@@ -220,6 +214,35 @@ fun BookImportOriginStatusGlyph(
             )
         }
     }
+
+    if (!everTransitioned) {
+        Box(contentAlignment = Alignment.Center, modifier = modifier) {
+            RenderGlyph(visualKey)
+        }
+        return
+    }
+
+    val transitionState = remember { MutableTransitionState(initialKey) }
+    transitionState.targetState = visualKey
+    val transition = rememberTransition(transitionState, label = "book_origin_status_glyph")
+    transition.AnimatedContent(
+        transitionSpec = {
+            (scaleIn(
+                animationSpec = MotionTokens.snappyToggle(),
+                initialScale = 0.65f
+            ) + fadeIn(animationSpec = tween(ORIGIN_SWAP_DURATION_MS)))
+                .togetherWith(
+                    scaleOut(
+                        animationSpec = tween(120),
+                        targetScale = 0.65f
+                    ) + fadeOut(animationSpec = tween(120))
+                )
+        },
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+    ) { state ->
+        RenderGlyph(state)
+    }
 }
 
 @Composable
@@ -236,22 +259,18 @@ fun BookCoverOriginBadge(
     val strokeWidth = if (compact) 1.5.dp else 1.75.dp
     val wavelength = if (compact) 5.dp else 6.dp
 
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier.size(badgeSize)
-    ) {
-        BookImportOriginStatusGlyph(
-            origin = origin,
-            isUploading = isUploading,
-            uploadProgress = uploadProgress,
-            iconSize = iconSize,
-            progressSize = progressSize,
-            progressStrokeWidth = strokeWidth,
-            progressWavelength = wavelength,
-            progressWaveSpeed = wavelength,
-            iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
-            progressColor = MaterialTheme.colorScheme.primary,
-            progressTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
-        )
-    }
+    BookImportOriginStatusGlyph(
+        origin = origin,
+        isUploading = isUploading,
+        uploadProgress = uploadProgress,
+        iconSize = iconSize,
+        progressSize = progressSize,
+        progressStrokeWidth = strokeWidth,
+        progressWavelength = wavelength,
+        progressWaveSpeed = wavelength,
+        iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+        progressColor = MaterialTheme.colorScheme.primary,
+        progressTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
+        modifier = modifier.size(badgeSize),
+    )
 }

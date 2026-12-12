@@ -51,6 +51,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -83,6 +84,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -118,7 +120,9 @@ import com.dollchestra.aperire.ui.components.book.BookCard
 import com.dollchestra.aperire.ui.components.book.BookCardDefaults
 import com.dollchestra.aperire.ui.components.book.BookCardStyle
 import com.dollchestra.aperire.ui.components.book.BookGroupCard
+import com.dollchestra.aperire.ui.components.book.BookGroupOverlayState
 import com.dollchestra.aperire.ui.components.book.BookGroupSelection
+import com.dollchestra.aperire.ui.components.book.LocalBookCoverTextMeasurer
 import com.dollchestra.aperire.ui.components.book.preloadBookCovers
 import java.io.File
 import kotlin.math.roundToInt
@@ -600,7 +604,7 @@ private fun BookshelfItemCanvas(
             (contentPadding.calculateLeftPadding(layoutDirection) +
                 contentPadding.calculateRightPadding(layoutDirection)).toPx()
         }
-        val spacingPx = with(density) { 12.dp.toPx() * (gridColumns - 1).coerceAtLeast(0) }
+        val spacingPx = with(density) { BOOKSHELF_GRID_ITEM_SPACING.toPx() * (gridColumns - 1).coerceAtLeast(0) }
         val cellWidthPx = ((containerWidthPx - horizontalPaddingPx - spacingPx) / gridColumns.coerceAtLeast(1))
             .roundToInt()
             .coerceAtLeast(1)
@@ -848,6 +852,7 @@ private fun BookshelfItemCanvas(
                 val readingProgress = readingProgressMap[book.id]
                 val lastChapter = readingProgress?.resumeChapterIndex ?: 0
                 val isOpeningAsCover = book.isOpeningAsCover(lastChapter)
+                val isUploading = uploadingBookProgressMap.isNotEmpty() && uploadingBookProgressMap.containsKey(book.id)
                 BookshelfSingleBookCell(
                     itemId = item.id,
                     book = book,
@@ -857,9 +862,9 @@ private fun BookshelfItemCanvas(
                     lastChapter = lastChapter,
                     isOpeningAsCover = isOpeningAsCover,
                     progressPercent = readingProgress?.readProgressPercent ?: 0f,
-                    isUploading = uploadingBookProgressMap.containsKey(book.id),
-                    uploadProgress = uploadingBookProgressMap[book.id],
-                    hasRemoteUpdate = book.bookUuid in unreadUpdateBookUuids,
+                    isUploading = isUploading,
+                    uploadProgress = if (isUploading) uploadingBookProgressMap[book.id] else null,
+                    hasRemoteUpdate = unreadUpdateBookUuids.isNotEmpty() && book.bookUuid in unreadUpdateBookUuids,
                     isPinned = item.isPinned,
                     isSelected = book.id in selectedBookIds,
                     isInSelectionMode = isInSelectionMode,
@@ -870,6 +875,12 @@ private fun BookshelfItemCanvas(
             is BookshelfDisplayItem.Group -> {
                 val group = item.group
                 val groupSelection = BookGroupSelection.resolve(group, selectedBookIds)
+                val groupOverlayState = BookGroupOverlayState.resolve(
+                    group = group,
+                    uploadingBookProgressMap = uploadingBookProgressMap,
+                    unreadUpdateBookUuids = unreadUpdateBookUuids,
+                    includePerBookDetails = viewMode == BookshelfViewMode.List,
+                )
                 BookshelfGroupCell(
                     itemId = item.id,
                     group = group,
@@ -879,8 +890,7 @@ private fun BookshelfItemCanvas(
                     coverTargetSizePx = activeCoverTargetSizePx,
                     groupSelection = groupSelection,
                     isInSelectionMode = isInSelectionMode,
-                    uploadingBookProgressMap = uploadingBookProgressMap,
-                    unreadUpdateBookUuids = unreadUpdateBookUuids,
+                    overlayState = groupOverlayState,
                     callbacks = cellCallbacks,
                     modifier = modifier,
                 )
@@ -888,69 +898,72 @@ private fun BookshelfItemCanvas(
         }
     }
 
+    val sharedCoverTextMeasurer = rememberTextMeasurer(cacheSize = 48)
     Box(modifier = modifier.fillMaxSize()) {
-        if (usesGridContainer) {
-            val isGridView = viewMode == BookshelfViewMode.Grid
-            val gridHorizontalSpacing = when {
-                isGridView -> BOOKSHELF_GRID_ITEM_SPACING
-                cardStyle.listStyle == BookshelfListStyle.Flat -> 12.dp
-                else -> 8.dp
-            }
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Fixed(effectiveGridColumns),
-                contentPadding = activeContainerPadding,
-                horizontalArrangement = Arrangement.spacedBy(gridHorizontalSpacing),
-                verticalArrangement = if (isGridView) Arrangement.spacedBy(BOOKSHELF_GRID_ITEM_SPACING) else Arrangement.Top,
-                modifier = containerModifier
-            ) {
-                // 零高度稳定顶部锚点，防止排序/搜索导致首项移位时 LazyGrid 追随旧首项 key 瞬移滚动位置，确保重排动画完整播放。
-                item(
-                    key = BOOKSHELF_TOP_ANCHOR_KEY,
-                    span = { GridItemSpan(maxLineSpan) },
-                    contentType = "top_anchor"
+        CompositionLocalProvider(LocalBookCoverTextMeasurer provides sharedCoverTextMeasurer) {
+            if (usesGridContainer) {
+                val isGridView = viewMode == BookshelfViewMode.Grid
+                val gridHorizontalSpacing = when {
+                    isGridView -> BOOKSHELF_GRID_ITEM_SPACING
+                    cardStyle.listStyle == BookshelfListStyle.Flat -> 12.dp
+                    else -> 8.dp
+                }
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(effectiveGridColumns),
+                    contentPadding = activeContainerPadding,
+                    horizontalArrangement = Arrangement.spacedBy(gridHorizontalSpacing),
+                    verticalArrangement = if (isGridView) Arrangement.spacedBy(BOOKSHELF_GRID_ITEM_SPACING) else Arrangement.Top,
+                    modifier = containerModifier
                 ) {
-                    Spacer(modifier = Modifier.fillMaxWidth().height(0.dp))
+                    // 零高度稳定顶部锚点，防止排序/搜索导致首项移位时 LazyGrid 追随旧首项 key 瞬移滚动位置，确保重排动画完整播放。
+                    item(
+                        key = BOOKSHELF_TOP_ANCHOR_KEY,
+                        span = { GridItemSpan(maxLineSpan) },
+                        contentType = "top_anchor"
+                    ) {
+                        Spacer(modifier = Modifier.fillMaxWidth().height(0.dp))
+                    }
+                    itemsIndexed(
+                        items = items,
+                        key = { _, item -> item.id },
+                        span = { _, item ->
+                            if (item is BookshelfDisplayItem.SectionHeader || (!isGridView && item is BookshelfDisplayItem.Group)) {
+                                GridItemSpan(maxLineSpan)
+                            } else {
+                                GridItemSpan(1)
+                            }
+                        },
+                        contentType = { _, item -> bookshelfItemContentType(item) }
+                    ) { index, item ->
+                        RenderDisplayItem(
+                            index = index,
+                            item = item,
+                            modifier = Modifier.bookshelfAnimateItem(this),
+                        )
+                    }
                 }
-                itemsIndexed(
-                    items = items,
-                    key = { _, item -> item.id },
-                    span = { _, item ->
-                        if (item is BookshelfDisplayItem.SectionHeader || (!isGridView && item is BookshelfDisplayItem.Group)) {
-                            GridItemSpan(maxLineSpan)
-                        } else {
-                            GridItemSpan(1)
-                        }
-                    },
-                    contentType = { _, item -> bookshelfItemContentType(item) }
-                ) { index, item ->
-                    RenderDisplayItem(
-                        index = index,
-                        item = item,
-                        modifier = Modifier.bookshelfAnimateItem(this),
-                    )
-                }
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                contentPadding = anchoredListPadding,
-                modifier = containerModifier
-            ) {
-                // 高度匹配顶栏羽化阈值，同时稳定首项锚点并保持顶部羽化滚动偏移连续递进。
-                item(key = BOOKSHELF_TOP_ANCHOR_KEY, contentType = "top_anchor") {
-                    Spacer(modifier = Modifier.fillMaxWidth().height(BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT))
-                }
-                itemsIndexed(
-                    items = items,
-                    key = { _, item -> item.id },
-                    contentType = { _, item -> bookshelfItemContentType(item) }
-                ) { index, item ->
-                    RenderDisplayItem(
-                        index = index,
-                        item = item,
-                        modifier = Modifier.bookshelfAnimateItem(this),
-                    )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = anchoredListPadding,
+                    modifier = containerModifier
+                ) {
+                    // 高度匹配顶栏羽化阈值，同时稳定首项锚点并保持顶部羽化滚动偏移连续递进。
+                    item(key = BOOKSHELF_TOP_ANCHOR_KEY, contentType = "top_anchor") {
+                        Spacer(modifier = Modifier.fillMaxWidth().height(BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT))
+                    }
+                    itemsIndexed(
+                        items = items,
+                        key = { _, item -> item.id },
+                        contentType = { _, item -> bookshelfItemContentType(item) }
+                    ) { index, item ->
+                        RenderDisplayItem(
+                            index = index,
+                            item = item,
+                            modifier = Modifier.bookshelfAnimateItem(this),
+                        )
+                    }
                 }
             }
         }
@@ -1056,8 +1069,7 @@ private fun BookshelfGroupCell(
     coverTargetSizePx: IntSize,
     groupSelection: BookGroupSelection,
     isInSelectionMode: Boolean,
-    uploadingBookProgressMap: Map<Long, Float?>,
-    unreadUpdateBookUuids: Set<String>,
+    overlayState: BookGroupOverlayState,
     callbacks: BookshelfCellCallbacks,
     modifier: Modifier = Modifier,
 ) {
@@ -1074,54 +1086,47 @@ private fun BookshelfGroupCell(
     val itemOnLongClick = remember(itemId, group, callbacks) {
         { callbacks.startItemDragSelection(itemId) { callbacks.onGroupLongClick(group) } }
     }
-    if (viewMode == BookshelfViewMode.Grid) {
-        BookGroupCard(
-            group = group,
-            onClick = itemOnClick,
-            onLongClick = itemOnLongClick,
-            isPinned = isPinned,
-            selection = groupSelection,
-            isInSelectionMode = isInSelectionMode,
-            viewMode = BookshelfViewMode.Grid,
-            style = cardStyle,
-            unreadUpdateBookUuids = unreadUpdateBookUuids,
-            coverTargetSizePx = coverTargetSizePx,
-            modifier = modifier,
-        )
-    } else {
-        val itemOnBookClick = remember(itemId, callbacks) {
+    val isListMode = viewMode == BookshelfViewMode.List
+    val itemOnBookClick = remember(itemId, callbacks, isListMode) {
+        if (!isListMode) {
+            null
+        } else {
             { clickedBook: Book ->
                 val lastChapter = callbacks.readingProgressMapProvider()[clickedBook.id]?.resumeChapterIndex ?: 0
                 val isOpeningAsCover = clickedBook.isOpeningAsCover(lastChapter)
                 callbacks.onBookClick(clickedBook, lastChapter, isOpeningAsCover)
             }
         }
-        val itemOnBookLongClick = remember(itemId, callbacks) {
-            { clickedBook: Book -> callbacks.onBookLongClick(clickedBook.id) }
-        }
-        val itemIsBookOpeningAsCover = remember(itemId, callbacks) {
+    }
+    val itemOnBookLongClick = remember(itemId, callbacks, isListMode) {
+        if (!isListMode) null else ({ clickedBook: Book -> callbacks.onBookLongClick(clickedBook.id) })
+    }
+    val itemIsBookOpeningAsCover = remember(itemId, callbacks, isListMode) {
+        if (!isListMode) {
+            null
+        } else {
             { clickedBook: Book ->
                 val lastChapter = callbacks.readingProgressMapProvider()[clickedBook.id]?.resumeChapterIndex ?: 0
                 clickedBook.isOpeningAsCover(lastChapter)
             }
         }
-        BookGroupCard(
-            group = group,
-            onClick = itemOnClick,
-            onLongClick = itemOnLongClick,
-            onBookClick = itemOnBookClick,
-            onBookLongClick = itemOnBookLongClick,
-            isBookOpeningAsCover = itemIsBookOpeningAsCover,
-            isPinned = isPinned,
-            selection = groupSelection,
-            isInSelectionMode = isInSelectionMode,
-            viewMode = BookshelfViewMode.List,
-            style = cardStyle,
-            uploadingBookProgressMap = uploadingBookProgressMap,
-            unreadUpdateBookUuids = unreadUpdateBookUuids,
-            modifier = modifier,
-        )
     }
+    BookGroupCard(
+        group = group,
+        onClick = itemOnClick,
+        onLongClick = itemOnLongClick,
+        onBookClick = itemOnBookClick,
+        onBookLongClick = itemOnBookLongClick,
+        isBookOpeningAsCover = itemIsBookOpeningAsCover,
+        isPinned = isPinned,
+        selection = groupSelection,
+        isInSelectionMode = isInSelectionMode,
+        viewMode = viewMode,
+        style = cardStyle,
+        overlayState = overlayState,
+        coverTargetSizePx = if (isListMode) null else coverTargetSizePx,
+        modifier = modifier,
+    )
 }
 
 internal fun resolveAdaptiveBookshelfGridColumns(contentWidthDp: Dp): Int = when {
@@ -1540,11 +1545,11 @@ private fun MutableList<CurtainRoundedRect>.appendListRevealCurtainShapes(
             BookCardDefaults.listItemOuterBottom(cardStyle.listStyle)
         ).toPx()
     val cardWidth = (canvasWidth - padH * 2f).coerceAtLeast(0f)
-    val cardCorner = CornerRadius(12.dp.toPx(), 12.dp.toPx())
-    val innerPad = (if (isFlatList) 4.dp else 6.dp).toPx()
+    val cardCorner = CornerRadius(BookCardDefaults.CardCornerRadius.toPx(), BookCardDefaults.CardCornerRadius.toPx())
+    val innerPad = BookCardDefaults.listContentPadding(cardStyle.listStyle).toPx()
     val coverH = (cardHeight - innerPad * 2f).coerceAtLeast(1f)
     val coverW = coverH * BUNKOBON_ASPECT_RATIO
-    val textStartOffset = innerPad + coverW + (if (isCompactList) 10.dp else 12.dp).toPx()
+    val textStartOffset = innerPad + coverW + BookCardDefaults.listCoverGap(cardStyle.listDensity).toPx()
     val textWidth = (cardWidth - textStartOffset - innerPad - 2.dp.toPx()).coerceAtLeast(0f)
     val titleH = 16.dp.toPx()
     val authorH = 12.dp.toPx()

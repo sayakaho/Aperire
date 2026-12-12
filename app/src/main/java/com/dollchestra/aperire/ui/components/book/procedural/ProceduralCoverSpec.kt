@@ -328,9 +328,11 @@ private fun extractTrailingVolumeTag(title: String): Pair<String, String?> {
     return title to null
 }
 
+private val VOL_PREFIX_REGEX = Regex("""^[Vv]ol\.?\s*(\d{1,3})$""")
+
 private fun normalizeVolumeTag(raw: String): String {
     val cleaned = raw.trim()
-    val volPrefix = Regex("""^[Vv]ol\.?\s*(\d{1,3})$""").matchEntire(cleaned)
+    val volPrefix = VOL_PREFIX_REGEX.matchEntire(cleaned)
     return when {
         volPrefix != null -> "VOL.${volPrefix.groupValues[1]}"
         cleaned.all { it.isDigit() } -> "VOL.$cleaned"

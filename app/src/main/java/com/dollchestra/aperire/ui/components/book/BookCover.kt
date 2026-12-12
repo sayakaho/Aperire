@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,13 +17,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -39,10 +41,10 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -60,6 +62,7 @@ import com.dollchestra.aperire.ui.components.book.procedural.drawEditorialProced
 import com.dollchestra.aperire.ui.components.book.procedural.resolveProceduralCoverSpec
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
+import com.dollchestra.aperire.ui.designsystem.theme.isDark
 import com.dollchestra.aperire.ui.navigation.LocalActiveCoverTransition
 import com.dollchestra.aperire.ui.navigation.coverAnchor
 import java.io.File
@@ -92,11 +95,16 @@ private val LIGHT_COVER_CUT_EDGE = Color.Black.copy(alpha = 0.08f)
 
 private const val TRANSITION_ALPHA_EPSILON = 0.001f
 
+internal val LocalBookCoverTextMeasurer = staticCompositionLocalOf<TextMeasurer?> { null }
+
 @Stable
 internal class CoverTransitionVisualState(
     val baseAlphaProvider: () -> Float,
     val hideSourceFaceProvider: () -> Boolean,
 ) {
+    val isActive: Boolean
+        get() = this !== Inactive
+
     companion object {
         val Inactive = CoverTransitionVisualState(
             baseAlphaProvider = { 1f },
@@ -110,8 +118,9 @@ internal fun rememberCoverTransitionVisualState(
     bookId: Long?,
     isOpeningAsCover: Boolean,
 ): CoverTransitionVisualState {
+    if (!isOpeningAsCover || bookId == null) return CoverTransitionVisualState.Inactive
     val activeTransition = LocalActiveCoverTransition.current
-    return if (isOpeningAsCover && bookId != null && activeTransition?.bookId == bookId) {
+    return if (activeTransition?.bookId == bookId) {
         remember(activeTransition) {
             CoverTransitionVisualState(
                 baseAlphaProvider = activeTransition.baseAlphaProvider,
@@ -150,8 +159,7 @@ fun BookCover(
         shape = shape,
         border = border,
         surfaceModifier = anchorModifier,
-        baseAlphaProvider = transitionState.baseAlphaProvider,
-        hideSurfaceFaceProvider = transitionState.hideSourceFaceProvider
+        transitionState = transitionState,
     ) {
         BookCoverArtwork(
             title = book.title,
@@ -182,7 +190,7 @@ fun BookCoverCollage(
     tileCorner: Dp = 3.dp
 ) {
     val containerShape = bookCoverShape(skeuomorphic)
-    val cutEdgeColor = coverCutEdgeColor(isDarkSurface())
+    val cutEdgeColor = coverCutEdgeColor(MaterialTheme.colorScheme.isDark)
     val previewBooks = remember(books) { books.take(4) }
 
     BookCoverStage(
@@ -220,44 +228,49 @@ fun BookCoverCollage(
                     }
                 }
                 val tileShape = remember(tileCorner) { RoundedCornerShape(tileCorner) }
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .coverLighting(containerShape, cutEdgeColor, showSpineLine = false)
-                        .padding(tilePadding),
-                    verticalArrangement = Arrangement.spacedBy(tileSpacing)
-                ) {
-                    repeat(2) { row ->
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(tileSpacing)
-                        ) {
-                            repeat(2) { col ->
-                                val book = previewBooks.getOrNull(row * 2 + col)
-                                if (book != null) {
-                                    BookCoverArtwork(
-                                        title = book.title,
-                                        author = book.author,
-                                        bookId = book.id,
-                                        coverPath = book.coverPath,
-                                        shape = tileShape,
-                                        showSpineLine = false,
-                                        targetSizePx = tileTargetSizePx,
-                                        enforceAspectRatio = false,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                            .clip(tileShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.4f))
-                                    )
+                val inheritedMeasurer = LocalBookCoverTextMeasurer.current
+                val collageMeasurer = inheritedMeasurer
+                    ?: if (previewBooks.any { it.coverPath.isNullOrBlank() }) rememberTextMeasurer(cacheSize = 16) else null
+                CompositionLocalProvider(LocalBookCoverTextMeasurer provides (collageMeasurer ?: inheritedMeasurer)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .coverLighting(containerShape, cutEdgeColor, showSpineLine = false)
+                            .padding(tilePadding),
+                        verticalArrangement = Arrangement.spacedBy(tileSpacing)
+                    ) {
+                        repeat(2) { row ->
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(tileSpacing)
+                            ) {
+                                repeat(2) { col ->
+                                    val book = previewBooks.getOrNull(row * 2 + col)
+                                    if (book != null) {
+                                        BookCoverArtwork(
+                                            title = book.title,
+                                            author = book.author,
+                                            bookId = book.id,
+                                            coverPath = book.coverPath,
+                                            shape = tileShape,
+                                            showSpineLine = false,
+                                            targetSizePx = tileTargetSizePx,
+                                            enforceAspectRatio = false,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .clip(tileShape)
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.4f))
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -289,7 +302,7 @@ fun BookCoverArtwork(
     val coverFile = remember(context, coverPath, decodeFailed) {
         if (decodeFailed) null else resolveCoverFileHandle(context, coverPath)
     }
-    val isDark = isDarkSurface()
+    val isDark = MaterialTheme.colorScheme.isDark
     val cutEdgeColor = coverCutEdgeColor(isDark)
     val ratioModifier = if (enforceAspectRatio) modifier.aspectRatio(BUNKOBON_ASPECT_RATIO) else modifier
 
@@ -315,7 +328,7 @@ fun BookCoverArtwork(
         val cleanTitle = remember(title, unknownTitle) { title.trim().ifEmpty { unknownTitle } }
         val isCjk = remember(cleanTitle) { isCjkBookTitle(cleanTitle) }
         val spec = remember(cleanTitle, isDark) { resolveProceduralCoverSpec(cleanTitle, isDark) }
-        val textMeasurer = rememberTextMeasurer(cacheSize = 16)
+        val textMeasurer = LocalBookCoverTextMeasurer.current ?: rememberTextMeasurer(cacheSize = 8)
 
         Spacer(
             modifier = ratioModifier
@@ -528,12 +541,6 @@ private data class PagePalette(
     val pageLine: Color
 )
 
-@Composable
-private fun isDarkSurface(): Boolean {
-    val surface = MaterialTheme.colorScheme.surface
-    return remember(surface) { surface.luminance() < 0.5f }
-}
-
 private fun coverCutEdgeColor(isDark: Boolean): Color =
     if (isDark) DARK_COVER_CUT_EDGE else LIGHT_COVER_CUT_EDGE
 
@@ -548,42 +555,42 @@ private fun BookCoverStage(
     border: BorderStroke? = null,
     surfaceColor: Color = MaterialTheme.colorScheme.surfaceBright,
     surfaceModifier: Modifier = Modifier,
-    baseAlphaProvider: () -> Float = { 1f },
-    hideSurfaceFaceProvider: () -> Boolean = { false },
+    transitionState: CoverTransitionVisualState = CoverTransitionVisualState.Inactive,
     content: @Composable () -> Unit
 ) {
-    val faceAlphaModifier = Modifier.graphicsLayer {
-        alpha = if (hideSurfaceFaceProvider()) 0f else 1f
-    }
-    if (skeuomorphic) {
-        val palette = if (isDarkSurface()) DarkPaperPalette else LightPaperPalette
-        Box(
-            modifier = modifier
-                .aspectRatio(BUNKOBON_ASPECT_RATIO)
-                .pageBlock(palette = palette, alphaProvider = baseAlphaProvider)
-        ) {
-            Surface(
-                shape = shape,
-                border = border,
-                color = surfaceColor,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(end = PageBlockDepth, bottom = PageBlockDepth)
-                    .then(surfaceModifier)
-                    .then(faceAlphaModifier),
-                content = content
-            )
+    val outerModifier = modifier
+        .aspectRatio(BUNKOBON_ASPECT_RATIO)
+        .then(
+            if (skeuomorphic) {
+                val palette = if (MaterialTheme.colorScheme.isDark) DarkPaperPalette else LightPaperPalette
+                Modifier.pageBlock(
+                    palette = palette,
+                    alphaProvider = if (transitionState.isActive) transitionState.baseAlphaProvider else null
+                )
+            } else {
+                Modifier
+            }
+        )
+    val faceAlphaModifier = if (transitionState.isActive) {
+        Modifier.graphicsLayer {
+            alpha = if (transitionState.hideSourceFaceProvider()) 0f else 1f
         }
     } else {
-        Surface(
-            shape = shape,
-            border = border,
-            color = surfaceColor,
-            modifier = modifier
-                .aspectRatio(BUNKOBON_ASPECT_RATIO)
+        Modifier
+    }
+
+    Box(propagateMinConstraints = true, modifier = outerModifier) {
+        Box(
+            propagateMinConstraints = true,
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (skeuomorphic) Modifier.padding(end = PageBlockDepth, bottom = PageBlockDepth) else Modifier)
                 .then(surfaceModifier)
-                .then(faceAlphaModifier),
-            content = content
+                .then(faceAlphaModifier)
+                .background(surfaceColor, shape)
+                .then(if (border != null) Modifier.border(border, shape) else Modifier)
+                .clip(shape),
+            content = { content() }
         )
     }
 }
@@ -594,7 +601,7 @@ private fun BookCoverStage(
  */
 private fun Modifier.pageBlock(
     palette: PagePalette,
-    alphaProvider: () -> Float,
+    alphaProvider: (() -> Float)?,
     contactShadowColor: Color = Color.Black
 ): Modifier = this
     .clip(PageBlockShape)
@@ -646,7 +653,7 @@ private fun Modifier.pageBlock(
         val pageLineStroke = Stroke(width = hair)
 
         onDrawBehind {
-            val alpha = alphaProvider().coerceIn(0f, 1f)
+            val alpha = alphaProvider?.invoke()?.coerceIn(0f, 1f) ?: 1f
             if (alpha <= TRANSITION_ALPHA_EPSILON) return@onDrawBehind
 
             drawOutline(outline = blockOutline, brush = blockBrush, alpha = alpha)

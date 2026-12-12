@@ -1,6 +1,12 @@
 package com.dollchestra.aperire.ui.designsystem.kit
 
 import android.view.SoundEffectConstants
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -12,10 +18,15 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidatePlacement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -23,10 +34,27 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 private const val SCROLL_GUARD_PREWARM_WINDOW_MS = 32L
 private const val CARD_PRESS_GUARD_MS = 32L
 const val CARD_LONG_PRESS_HOLD_MS = 228L
+
+// 下压蓄力曲线与 CARD_LONG_PRESS_HOLD_MS 严格等长，后段保持下沉速度直至触底瞬间触发选中并弹起。
+private val CardLongPressHoldSpec = tween<Float>(
+    durationMillis = CARD_LONG_PRESS_HOLD_MS.toInt(),
+    easing = CubicBezierEasing(0.28f, 0f, 0.75f, 1f),
+)
+private val CardQuickPressInSpec = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 900f,
+)
+private val CardPressReleaseSpec = spring<Float>(
+    dampingRatio = 0.62f,
+    stiffness = 950f,
+)
 
 private enum class ScrollGuardOutcome {
     Lifted,
@@ -46,10 +74,11 @@ private enum class CardGestureOutcome {
  */
 fun Modifier.selectableCardGesture(
     interactionSource: MutableInteractionSource,
-    onPressedChange: (Boolean) -> Unit,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
-    onPressDown: (() -> Unit)? = null,
+    onPressedChange: ((Boolean) -> Unit)? = null,
+    pressedScale: Float = 1f,
+    useLongPressCharge: Boolean = false,
 ): Modifier = this
     .semantics(mergeDescendants = true) {
         role = Role.Button
@@ -70,16 +99,18 @@ fun Modifier.selectableCardGesture(
             onPressedChange = onPressedChange,
             onClick = onClick,
             onLongClick = onLongClick,
-            onPressDown = onPressDown,
+            pressedScale = pressedScale,
+            useLongPressCharge = useLongPressCharge,
         )
     )
 
 private class SelectableCardGestureElement(
     private val interactionSource: MutableInteractionSource,
-    private val onPressedChange: (Boolean) -> Unit,
+    private val onPressedChange: ((Boolean) -> Unit)?,
     private val onClick: () -> Unit,
     private val onLongClick: (() -> Unit)?,
-    private val onPressDown: (() -> Unit)?,
+    private val pressedScale: Float,
+    private val useLongPressCharge: Boolean,
 ) : ModifierNodeElement<SelectableCardGestureNode>() {
 
     override fun create(): SelectableCardGestureNode = SelectableCardGestureNode(
@@ -87,7 +118,8 @@ private class SelectableCardGestureElement(
         onPressedChange = onPressedChange,
         onClick = onClick,
         onLongClick = onLongClick,
-        onPressDown = onPressDown,
+        pressedScale = pressedScale,
+        useLongPressCharge = useLongPressCharge,
     )
 
     override fun update(node: SelectableCardGestureNode) {
@@ -96,13 +128,15 @@ private class SelectableCardGestureElement(
             onPressedChange = onPressedChange,
             onClick = onClick,
             onLongClick = onLongClick,
-            onPressDown = onPressDown,
+            pressedScale = pressedScale,
+            useLongPressCharge = useLongPressCharge,
         )
     }
 
     override fun InspectorInfo.inspectableProperties() {
         name = "selectableCardGesture"
         properties["hasLongClick"] = onLongClick != null
+        properties["pressedScale"] = pressedScale
     }
 
     override fun equals(other: Any?): Boolean {
@@ -112,7 +146,8 @@ private class SelectableCardGestureElement(
             onPressedChange === other.onPressedChange &&
             onClick === other.onClick &&
             onLongClick === other.onLongClick &&
-            onPressDown === other.onPressDown
+            pressedScale == other.pressedScale &&
+            useLongPressCharge == other.useLongPressCharge
     }
 
     override fun hashCode(): Int {
@@ -120,27 +155,32 @@ private class SelectableCardGestureElement(
         result = 31 * result + System.identityHashCode(onPressedChange)
         result = 31 * result + System.identityHashCode(onClick)
         result = 31 * result + System.identityHashCode(onLongClick)
-        result = 31 * result + System.identityHashCode(onPressDown)
+        result = 31 * result + pressedScale.hashCode()
+        result = 31 * result + useLongPressCharge.hashCode()
         return result
     }
 }
 
 private class SelectableCardGestureNode(
     private var interactionSource: MutableInteractionSource,
-    private var onPressedChange: (Boolean) -> Unit,
+    private var onPressedChange: ((Boolean) -> Unit)?,
     private var onClick: () -> Unit,
     private var onLongClick: (() -> Unit)?,
-    private var onPressDown: (() -> Unit)?,
-) : DelegatingNode(), CompositionLocalConsumerModifierNode {
+    private var pressedScale: Float,
+    private var useLongPressCharge: Boolean,
+) : DelegatingNode(), CompositionLocalConsumerModifierNode, LayoutModifierNode {
 
     private var activePress: PressInteraction.Press? = null
+    private var scaleAnimatable: Animatable<Float, AnimationVector1D>? = null
+    private var scaleJob: Job? = null
 
     fun updateState(
         interactionSource: MutableInteractionSource,
-        onPressedChange: (Boolean) -> Unit,
+        onPressedChange: ((Boolean) -> Unit)?,
         onClick: () -> Unit,
         onLongClick: (() -> Unit)?,
-        onPressDown: (() -> Unit)?,
+        pressedScale: Float,
+        useLongPressCharge: Boolean,
     ) {
         if (this.interactionSource !== interactionSource) {
             releaseActivePress(cancelled = true)
@@ -149,19 +189,67 @@ private class SelectableCardGestureNode(
         this.onPressedChange = onPressedChange
         this.onClick = onClick
         this.onLongClick = onLongClick
-        this.onPressDown = onPressDown
+        this.pressedScale = pressedScale
+        this.useLongPressCharge = useLongPressCharge
     }
 
     override fun onDetach() {
         releaseActivePress(cancelled = true)
+        scaleJob?.cancel()
+        scaleJob = null
+        scaleAnimatable = null
         super.onDetach()
+    }
+
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            val anim = scaleAnimatable
+            if (anim == null) {
+                placeable.place(0, 0)
+            } else {
+                placeable.placeWithLayer(0, 0) {
+                    val scale = anim.value
+                    scaleX = scale
+                    scaleY = scale
+                }
+            }
+        }
+    }
+
+    private fun animatePressScale(pressed: Boolean) {
+        if (!isAttached) return
+        if (pressed && pressedScale == 1f && scaleAnimatable == null) return
+        if (!pressed && scaleAnimatable == null) return
+        val anim = scaleAnimatable ?: Animatable(1f).also {
+            scaleAnimatable = it
+            invalidatePlacement()
+        }
+        val target = if (pressed) pressedScale else 1f
+        val spec = when {
+            !pressed -> CardPressReleaseSpec
+            useLongPressCharge -> CardLongPressHoldSpec
+            else -> CardQuickPressInSpec
+        }
+        scaleJob?.cancel()
+        scaleJob = coroutineScope.launch {
+            anim.animateTo(targetValue = target, animationSpec = spec)
+            if (activePress == null && scaleAnimatable === anim) {
+                scaleAnimatable = null
+                invalidatePlacement()
+            }
+        }
     }
 
     private fun startPress(down: PointerInputChange) {
         val press = PressInteraction.Press(down.position)
         activePress = press
         interactionSource.tryEmit(press)
-        onPressedChange(true)
+        onPressedChange?.invoke(true)
+        animatePressScale(pressed = true)
     }
 
     private fun releaseActivePress(cancelled: Boolean) {
@@ -170,7 +258,8 @@ private class SelectableCardGestureNode(
         interactionSource.tryEmit(
             if (cancelled) PressInteraction.Cancel(press) else PressInteraction.Release(press)
         )
-        onPressedChange(false)
+        onPressedChange?.invoke(false)
+        animatePressScale(pressed = false)
     }
 
     private fun dispatchClick() {
@@ -194,7 +283,6 @@ private class SelectableCardGestureNode(
                         }
                         when (guardOutcome) {
                             CardGestureOutcome.Lifted -> {
-                                onPressDown?.invoke()
                                 val quickPress = PressInteraction.Press(downPos)
                                 interactionSource.tryEmit(quickPress)
                                 interactionSource.tryEmit(PressInteraction.Release(quickPress))
@@ -208,7 +296,6 @@ private class SelectableCardGestureNode(
                             }
                         }
 
-                        onPressDown?.invoke()
                         startPress(down)
 
                         val longClickHandler = onLongClick
