@@ -7,6 +7,7 @@ package com.dollchestra.aperire.ui.components.category
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -49,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -71,18 +73,21 @@ import com.dollchestra.aperire.domain.library.CategoryRuleMatchMode
 import com.dollchestra.aperire.domain.library.CategoryRuleOperator
 import com.dollchestra.aperire.domain.library.CategoryRuleSuggestions
 import com.dollchestra.aperire.domain.library.GroupAliasIndex
+import com.dollchestra.aperire.domain.library.parseFormatRuleValues
+import com.dollchestra.aperire.domain.library.parseImportOriginRuleValues
+import com.dollchestra.aperire.domain.library.parseReadingStatusRuleValues
 import com.dollchestra.aperire.domain.library.resolveReadingStatus
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.designsystem.kit.AperireFilterChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSuggestionChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTickerText
-import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
-import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.LocalSegmentedShape
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
@@ -91,6 +96,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 
 private const val MAX_FILTERED_SUGGESTIONS = 12
 private val FieldTextShape = RoundedCornerShape(14.dp)
+private val RuleOptionMenuMaxHeight = 280.dp
 
 data class CategoryEditorResult(
     val name: String,
@@ -120,7 +126,7 @@ fun CategoryEditorSheet(
         mutableStateOf(editingCategory?.name.orEmpty())
     }
     var ruleEnabled by remember(editingCategory?.id) {
-        mutableStateOf(initialRule?.enabled == true && initialRule.conditions.isNotEmpty())
+        mutableStateOf(initialRule?.enabled == true && initialRule.effectiveConditions.isNotEmpty())
     }
     var matchMode by remember(editingCategory?.id) {
         mutableStateOf(initialRule?.matchMode ?: CategoryRuleMatchMode.ALL)
@@ -154,34 +160,34 @@ fun CategoryEditorSheet(
     }
 
     val draftRule = remember(ruleEnabled, matchMode, conditionRows) {
-        if (!ruleEnabled) {
-            null
-        } else {
-            CategoryAutoRule(
-                enabled = true,
-                matchMode = matchMode,
-                conditions = conditionRows.map { it.condition }
-            )
-        }
+        CategoryAutoRule(
+            enabled = ruleEnabled,
+            matchMode = matchMode,
+            conditions = conditionRows.map { it.condition }
+        )
     }
-    val hasInvalidRegex = remember(draftRule) { draftRule?.hasInvalidRegex() == true }
-    val normalizedRule = remember(draftRule) { draftRule?.normalized() }
-    val matchedBookCount = remember(normalizedRule, books, readingStatusByBookId, aliasIndex, categorizedBookIds) {
-        if (normalizedRule == null || !normalizedRule.isActive || books.isEmpty()) {
+    val hasInvalidRegex = remember(ruleEnabled, draftRule) { ruleEnabled && draftRule.hasInvalidRegex() }
+    val normalizedRule = remember(draftRule) { draftRule.normalized() }
+    val compiledRule = remember(normalizedRule, aliasIndex) {
+        normalizedRule?.takeIf { it.isActive }?.compile(aliasIndex = aliasIndex)
+    }
+    val matchedBookCount = remember(compiledRule, books, readingStatusByBookId, categorizedBookIds) {
+        if (compiledRule == null || books.isEmpty()) {
             0
         } else {
             books.count { book ->
-                normalizedRule.matches(
+                compiledRule.matches(
                     book = book,
                     readingStatus = readingStatusByBookId[book.id],
-                    aliasIndex = aliasIndex,
                     isCategorized = book.id in categorizedBookIds
                 )
             }
         }
     }
 
-    val canSubmit = sanitizedName.isNotEmpty() && !isDuplicateName && !hasInvalidRegex
+    val canSubmit = sanitizedName.isNotEmpty() &&
+        !isDuplicateName &&
+        (!ruleEnabled || (normalizedRule != null && !hasInvalidRegex))
 
     AperireModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -277,9 +283,13 @@ fun CategoryEditorSheet(
                     }
 
                     item(key = "match_mode", visible = ruleEnabled) {
-                        MatchModeSegmentedRow(
-                            matchMode = matchMode,
-                            onMatchModeChange = { matchMode = it }
+                        SegmentedDropdownItem(
+                            title = stringResource(R.string.bookshelf_category_rule_match_title),
+                            selectedValue = matchMode,
+                            options = CategoryRuleMatchMode.entries,
+                            onOptionSelected = { matchMode = it },
+                            icon = AperireIcons.FilterAlt,
+                            labelProvider = { stringResource(it.labelRes) },
                         )
                     }
 
@@ -328,7 +338,7 @@ fun CategoryEditorSheet(
                 }
 
                 AnimatedVisibility(
-                    visible = normalizedRule != null && normalizedRule.isActive,
+                    visible = ruleEnabled && normalizedRule != null,
                     enter = fadeIn(MotionTokens.SmoothPlacementFloat) + expandVertically(MotionTokens.SmoothPlacementIntSize),
                     exit = fadeOut(MotionTokens.SmoothPlacementFloat) + shrinkVertically(MotionTokens.SmoothPlacementIntSize)
                 ) {
@@ -372,32 +382,6 @@ fun CategoryEditorSheet(
 }
 
 @Composable
-private fun MatchModeSegmentedRow(
-    matchMode: CategoryRuleMatchMode,
-    onMatchModeChange: (CategoryRuleMatchMode) -> Unit
-) {
-    val shape = LocalSegmentedShape.current ?: RoundedCornerShape(16.dp)
-    val containerColor = defaultSegmentedContainerColor()
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(containerColor)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        ButtonGroup(
-            items = CategoryRuleMatchMode.entries,
-            selectedItem = matchMode,
-            onItemSelected = onMatchModeChange,
-            variant = ButtonGroupVariant.Connected,
-            itemLabel = { stringResource(it.labelRes) },
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
 private fun ConditionEditorSegmentedRow(
     condition: CategoryRuleCondition,
     suggestions: List<String>,
@@ -434,15 +418,21 @@ private fun ConditionEditorSegmentedRow(
                     }
                     val nextValue = when {
                         nextField == CategoryRuleField.Format -> {
-                            BookFormat.fromExtension(condition.trimmedValue)?.extension
+                            parseFormatRuleValues(condition.trimmedValue)
+                                .takeIf { it.isNotEmpty() }
+                                ?.joinToString(",") { it.extension }
                                 ?: BookFormat.EPUB.extension
                         }
                         nextField == CategoryRuleField.ImportOrigin -> {
-                            BookImportOrigin.fromRuleValue(condition.trimmedValue)?.ruleValue
+                            parseImportOriginRuleValues(condition.trimmedValue)
+                                .takeIf { it.isNotEmpty() }
+                                ?.joinToString(",") { it.ruleValue }
                                 ?: BookImportOrigin.Local.ruleValue
                         }
                         nextField == CategoryRuleField.ReadingStatus -> {
-                            BookshelfReadingStatusFilter.fromRuleValue(condition.trimmedValue)?.ruleValue
+                            parseReadingStatusRuleValues(condition.trimmedValue)
+                                .takeIf { it.isNotEmpty() }
+                                ?.joinToString(",") { it.ruleValue }
                                 ?: BookshelfReadingStatusFilter.Reading.ruleValue
                         }
                         nextField == CategoryRuleField.CategoryStatus -> {
@@ -479,14 +469,14 @@ private fun ConditionEditorSegmentedRow(
             } else {
                 Surface(
                     shape = PillShape,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 ) {
                     Text(
                         text = stringResource(supportedOperators.first().labelRes),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
             }
@@ -508,70 +498,81 @@ private fun ConditionEditorSegmentedRow(
             }
         }
 
-        when (condition.field) {
-            CategoryRuleField.Format -> {
-                val selectedFormat = BookFormat.fromExtension(condition.trimmedValue) ?: BookFormat.EPUB
-                ButtonGroup(
-                    items = BookFormat.entries,
-                    selectedItem = selectedFormat,
-                    onItemSelected = { format ->
-                        onConditionChange(
-                            condition.copy(
-                                operator = CategoryRuleOperator.EQUALS,
-                                value = format.extension
-                            )
+        when {
+            !condition.operator.requiresValue -> Unit
+            condition.field == CategoryRuleField.Format -> {
+                val selectedFormats = remember(condition.value) { parseFormatRuleValues(condition.value) }
+                RuleEnumChipRow(
+                    options = BookFormat.entries,
+                    selectedValues = selectedFormats,
+                    itemKey = { it.name },
+                    labelProvider = { it.displayName },
+                    onToggle = { format ->
+                        val nextSelected = toggleOrderedSelection(
+                            allOptions = BookFormat.entries,
+                            current = selectedFormats,
+                            toggled = format
                         )
-                    },
-                    variant = ButtonGroupVariant.Connected,
-                    itemLabel = { it.displayName },
-                    modifier = Modifier.fillMaxWidth()
+                        onConditionChange(
+                            condition.copy(value = nextSelected.joinToString(",") { it.extension })
+                        )
+                    }
                 )
             }
-            CategoryRuleField.ImportOrigin -> {
-                val selectedOrigin = BookImportOrigin.fromRuleValue(condition.trimmedValue)
-                    ?: BookImportOrigin.Local
-                ButtonGroup(
-                    items = BookImportOrigin.entries,
-                    selectedItem = selectedOrigin,
-                    onItemSelected = { origin ->
-                        onConditionChange(condition.copy(value = origin.ruleValue))
-                    },
-                    variant = ButtonGroupVariant.Connected,
-                    itemLabel = { stringResource(it.labelRes) },
-                    modifier = Modifier.fillMaxWidth()
+            condition.field == CategoryRuleField.ImportOrigin -> {
+                val selectedOrigins = remember(condition.value) { parseImportOriginRuleValues(condition.value) }
+                RuleEnumChipRow(
+                    options = BookImportOrigin.entries,
+                    selectedValues = selectedOrigins,
+                    itemKey = { it.name },
+                    labelProvider = { stringResource(it.labelRes) },
+                    onToggle = { origin ->
+                        val nextSelected = toggleOrderedSelection(
+                            allOptions = BookImportOrigin.entries,
+                            current = selectedOrigins,
+                            toggled = origin
+                        )
+                        onConditionChange(
+                            condition.copy(value = nextSelected.joinToString(",") { it.ruleValue })
+                        )
+                    }
                 )
             }
-            CategoryRuleField.ReadingStatus -> {
-                val selectedStatus = BookshelfReadingStatusFilter.fromRuleValue(condition.trimmedValue)
-                    ?: BookshelfReadingStatusFilter.Reading
-                ButtonGroup(
-                    items = BookshelfReadingStatusFilter.entries,
-                    selectedItem = selectedStatus,
-                    onItemSelected = { status ->
-                        onConditionChange(condition.copy(value = status.ruleValue))
-                    },
-                    variant = ButtonGroupVariant.Connected,
-                    itemLabel = { stringResource(it.categoryRuleLabelRes) },
-                    modifier = Modifier.fillMaxWidth()
+            condition.field == CategoryRuleField.ReadingStatus -> {
+                val selectedStatuses = remember(condition.value) { parseReadingStatusRuleValues(condition.value) }
+                RuleEnumChipRow(
+                    options = BookshelfReadingStatusFilter.entries,
+                    selectedValues = selectedStatuses,
+                    itemKey = { it.name },
+                    labelProvider = { stringResource(it.categoryRuleLabelRes) },
+                    onToggle = { status ->
+                        val nextSelected = toggleOrderedSelection(
+                            allOptions = BookshelfReadingStatusFilter.entries,
+                            current = selectedStatuses,
+                            toggled = status
+                        )
+                        onConditionChange(
+                            condition.copy(value = nextSelected.joinToString(",") { it.ruleValue })
+                        )
+                    }
                 )
             }
-            CategoryRuleField.CategoryStatus -> {
+            condition.field == CategoryRuleField.CategoryStatus -> {
                 val selectedMembership = CategoryMembershipFilter.fromRuleValue(condition.trimmedValue)
                     ?: CategoryMembershipFilter.Uncategorized
-                ButtonGroup(
-                    items = CategoryMembershipFilter.entries,
-                    selectedItem = selectedMembership,
-                    onItemSelected = { membership ->
+                RuleEnumChipRow(
+                    options = CategoryMembershipFilter.entries,
+                    selectedValues = setOf(selectedMembership),
+                    itemKey = { it.name },
+                    labelProvider = { stringResource(it.categoryRuleLabelRes) },
+                    onToggle = { membership ->
                         onConditionChange(
                             condition.copy(
                                 operator = CategoryRuleOperator.EQUALS,
                                 value = membership.ruleValue
                             )
                         )
-                    },
-                    variant = ButtonGroupVariant.Connected,
-                    itemLabel = { stringResource(it.categoryRuleLabelRes) },
-                    modifier = Modifier.fillMaxWidth()
+                    }
                 )
             }
             else -> {
@@ -649,6 +650,38 @@ private fun ConditionEditorSegmentedRow(
 }
 
 @Composable
+private fun <T> RuleEnumChipRow(
+    options: List<T>,
+    selectedValues: Set<T>,
+    itemKey: (T) -> Any,
+    labelProvider: @Composable (T) -> String,
+    onToggle: (T) -> Unit,
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(vertical = 2.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        items(items = options, key = itemKey) { option ->
+            AperireFilterChip(
+                label = labelProvider(option),
+                selected = option in selectedValues,
+                onClick = { onToggle(option) },
+            )
+        }
+    }
+}
+
+private fun <T> toggleOrderedSelection(
+    allOptions: List<T>,
+    current: Set<T>,
+    toggled: T,
+): List<T> {
+    val next = if (toggled in current) current - toggled else current + toggled
+    return allOptions.filter { it in next }
+}
+
+@Composable
 private fun <T> RuleOptionPillDropdown(
     selectedValue: T,
     options: List<T>,
@@ -657,6 +690,11 @@ private fun <T> RuleOptionPillDropdown(
     useSecondaryContainer: Boolean = false
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val arrowRotationState = animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MotionTokens.SmoothPlacementFloat,
+        label = "rule_option_dropdown_arrow"
+    )
     val containerColor = if (useSecondaryContainer) {
         MaterialTheme.colorScheme.secondaryContainer
     } else {
@@ -689,7 +727,9 @@ private fun <T> RuleOptionPillDropdown(
                 Icon(
                     imageVector = AperireIcons.ArrowDropDown,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier
+                        .size(18.dp)
+                        .graphicsLayer { rotationZ = arrowRotationState.value }
                 )
             }
         }
@@ -698,7 +738,8 @@ private fun <T> RuleOptionPillDropdown(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             alignment = PopoverAlignment.Start,
-            width = 180.dp
+            width = 180.dp,
+            maxHeight = RuleOptionMenuMaxHeight
         ) {
             options.forEach { option ->
                 AperireMenuItem(
@@ -885,4 +926,6 @@ val CategoryRuleOperator.labelRes: Int
         CategoryRuleOperator.NOT_EQUALS -> R.string.bookshelf_category_rule_op_not_equals
         CategoryRuleOperator.NOT_CONTAINS -> R.string.bookshelf_category_rule_op_not_contains
         CategoryRuleOperator.REGEX -> R.string.bookshelf_category_rule_op_regex
+        CategoryRuleOperator.IS_EMPTY -> R.string.bookshelf_category_rule_op_is_empty
+        CategoryRuleOperator.IS_NOT_EMPTY -> R.string.bookshelf_category_rule_op_is_not_empty
     }

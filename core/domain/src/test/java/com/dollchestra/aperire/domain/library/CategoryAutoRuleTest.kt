@@ -22,7 +22,8 @@ class CategoryAutoRuleTest {
         subjects: String? = "科幻, 硬科幻，雨果奖",
         format: String = BookFormat.EPUB.extension,
         originalFileName: String = "ThreeBody_Vol1.epub",
-        sourceUri: String? = "content://com.android.externalstorage.documents/document/primary%3ABooks%2FSciFi%2FThreeBody_Vol1.epub"
+        sourceUri: String? = "content://com.android.externalstorage.documents/document/primary%3ABooks%2FSciFi%2FThreeBody_Vol1.epub",
+        localFileUri: String? = "books/uuid-$id.$format"
     ): Book = Book(
         id = id,
         bookUuid = "uuid-$id",
@@ -36,7 +37,7 @@ class CategoryAutoRuleTest {
             bookId = id,
             originType = BookSourceOrigin.inferFromUri(sourceUri),
             originUri = sourceUri,
-            localFileUri = "books/uuid-$id.$format",
+            localFileUri = localFileUri,
             originalFileName = originalFileName,
             fileSize = 1024L,
             format = format,
@@ -458,5 +459,112 @@ class CategoryAutoRuleTest {
         assertEquals(setOf(2L), effective[11L])
         assertEquals(setOf(3L, 4L), effective[12L])
         assertEquals(setOf(3L), effective[13L])
+    }
+
+    @Test
+    fun `matches multi-select enum values for format origin and reading status`() {
+        val epubLocal = sampleBook(id = 1L, format = "epub", sourceUri = "content://books/a.epub")
+        val azw3Drive = sampleBook(id = 2L, format = "azw3", sourceUri = "gdrive://file-1")
+        val txtWebDav = sampleBook(id = 3L, format = "txt", sourceUri = "webdav://books/c.txt")
+
+        val formatEquals = CategoryRuleCondition(
+            CategoryRuleField.Format,
+            CategoryRuleOperator.EQUALS,
+            "EPUB, azw3, epub"
+        ).normalized()!!
+        assertEquals("epub,azw3", formatEquals.value)
+        assertTrue(formatEquals.matches(epubLocal))
+        assertTrue(formatEquals.matches(azw3Drive))
+        assertFalse(formatEquals.matches(txtWebDav))
+
+        val formatNotEquals = CategoryRuleCondition(
+            CategoryRuleField.Format,
+            CategoryRuleOperator.NOT_EQUALS,
+            "txt,mobi"
+        ).normalized()!!
+        assertEquals(CategoryRuleOperator.NOT_EQUALS, formatNotEquals.operator)
+        assertTrue(formatNotEquals.matches(epubLocal))
+        assertTrue(formatNotEquals.matches(azw3Drive))
+        assertFalse(formatNotEquals.matches(txtWebDav))
+
+        val cloudOrigins = CategoryRuleCondition(
+            CategoryRuleField.ImportOrigin,
+            CategoryRuleOperator.EQUALS,
+            "google_drive,webdav"
+        ).normalized()!!
+        assertFalse(cloudOrigins.matches(epubLocal))
+        assertTrue(cloudOrigins.matches(azw3Drive))
+        assertTrue(cloudOrigins.matches(txtWebDav))
+
+        val activeReading = CategoryRuleCondition(
+            CategoryRuleField.ReadingStatus,
+            CategoryRuleOperator.EQUALS,
+            "unread,reading"
+        ).normalized()!!
+        assertTrue(activeReading.matches(epubLocal, readingStatus = BookshelfReadingStatusFilter.Unread))
+        assertTrue(activeReading.matches(epubLocal, readingStatus = BookshelfReadingStatusFilter.Reading))
+        assertFalse(activeReading.matches(epubLocal, readingStatus = BookshelfReadingStatusFilter.Finished))
+    }
+
+    @Test
+    fun `matches IS_EMPTY and IS_NOT_EMPTY without requiring value`() {
+        val completeBook = sampleBook(
+            author = "刘慈欣",
+            subjects = "科幻",
+            series = "地球往事",
+            publisher = "重庆出版社"
+        )
+        val bareBook = sampleBook(
+            author = "   ",
+            subjects = " , ; ",
+            series = null,
+            publisher = "",
+            originalFileName = "",
+            sourceUri = null,
+            localFileUri = null
+        )
+
+        val emptyAuthor = CategoryRuleCondition(CategoryRuleField.Author, CategoryRuleOperator.IS_EMPTY, "ignored")
+        assertTrue(emptyAuthor.isEffective)
+        assertEquals("", emptyAuthor.normalized()?.value)
+        assertFalse(emptyAuthor.matches(completeBook))
+        assertTrue(emptyAuthor.matches(bareBook))
+
+        val hasSubjects = CategoryRuleCondition(CategoryRuleField.Subject, CategoryRuleOperator.IS_NOT_EMPTY)
+        assertTrue(hasSubjects.isEffective)
+        assertTrue(hasSubjects.matches(completeBook))
+        assertFalse(hasSubjects.matches(bareBook))
+
+        val emptySeries = CategoryRuleCondition(CategoryRuleField.Series, CategoryRuleOperator.IS_EMPTY)
+        assertFalse(emptySeries.matches(completeBook))
+        assertTrue(emptySeries.matches(bareBook))
+
+        val emptySourcePath = CategoryRuleCondition(CategoryRuleField.SourcePath, CategoryRuleOperator.IS_EMPTY)
+        assertFalse(emptySourcePath.matches(completeBook))
+        assertTrue(emptySourcePath.matches(bareBook))
+    }
+
+    @Test
+    fun `compiled rule preserves paused enabled=false state without matching books`() {
+        val pausedRule = CategoryAutoRule(
+            enabled = false,
+            matchMode = CategoryRuleMatchMode.ALL,
+            conditions = listOf(
+                CategoryRuleCondition(CategoryRuleField.Title, CategoryRuleOperator.REGEX, "vol\\.\\d+")
+            )
+        )
+        val normalized = pausedRule.normalized()!!
+        assertFalse(normalized.enabled)
+        assertEquals(1, normalized.conditions.size)
+        assertFalse(normalized.isActive)
+
+        val compiledPaused = normalized.compile()
+        assertFalse(compiledPaused.isActive)
+        assertFalse(compiledPaused.matches(sampleBook(title = "Re:Zero Vol.12")))
+
+        val compiledActive = normalized.copy(enabled = true).compile()
+        assertTrue(compiledActive.isActive)
+        assertTrue(compiledActive.matches(sampleBook(title = "Re:Zero Vol.12")))
+        assertFalse(compiledActive.matches(sampleBook(title = "三体")))
     }
 }

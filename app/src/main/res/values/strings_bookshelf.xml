@@ -75,6 +75,7 @@
     <string name="bookshelf_category_rule_title">Auto-categorize</string>
     <string name="bookshelf_category_rule_desc">Automatically include matching books alongside manually added ones</string>
     <string name="bookshelf_category_rule_presets_label">Quick presets</string>
+    <string name="bookshelf_category_rule_match_title">Condition logic</string>
     <string name="bookshelf_category_rule_match_all">Match all</string>
     <string name="bookshelf_category_rule_match_any">Match any</string>
     <string name="bookshelf_category_rule_add_condition">Add condition</string>
@@ -97,6 +98,8 @@
     <string name="bookshelf_category_rule_op_not_equals">Does not equal</string>
     <string name="bookshelf_category_rule_op_not_contains">Excludes</string>
     <string name="bookshelf_category_rule_op_regex">Regex</string>
+    <string name="bookshelf_category_rule_op_is_empty">Is empty</string>
+    <string name="bookshelf_category_rule_op_is_not_empty">Is not empty</string>
     <string name="bookshelf_category_rule_status_reading">Reading</string>
     <string name="bookshelf_category_rule_status_unread">Unread</string>
     <string name="bookshelf_category_rule_status_finished">Finished</string>
@@ -112,6 +115,7 @@
         <item quantity="one">Auto-rule · %1$d condition</item>
         <item quantity="other">Auto-rule · %1$d conditions</item>
     </plurals>
+    <string name="bookshelf_category_rule_paused">Auto-rule · Paused</string>
     <plurals name="bookshelf_category_book_count">
         <item quantity="one">%1$d book</item>
         <item quantity="other">%1$d books</item>

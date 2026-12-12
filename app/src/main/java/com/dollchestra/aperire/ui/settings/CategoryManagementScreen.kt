@@ -648,17 +648,26 @@ private fun CategoryItemRow(
     modifier: Modifier = Modifier,
     dragHandleModifier: Modifier = Modifier,
 ) {
-    val activeConditionCount = category.autoRule?.takeIf { it.isActive }?.effectiveConditions?.size ?: 0
+    val autoRule = category.autoRule
+    val activeConditionCount = autoRule?.takeIf { it.isActive }?.effectiveConditions?.size ?: 0
+    val isRulePaused = autoRule != null &&
+        !autoRule.enabled &&
+        autoRule.effectiveConditions.isNotEmpty()
     var menuExpanded by remember { mutableStateOf(false) }
 
     val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
     val primaryColor = MaterialTheme.colorScheme.primary
     val countText = pluralStringResource(R.plurals.bookshelf_category_book_count, bookCount, bookCount)
-    val ruleText = if (activeConditionCount > 0) {
-        pluralStringResource(R.plurals.bookshelf_category_rule_summary, activeConditionCount, activeConditionCount)
-    } else {
-        null
+    val ruleText = when {
+        activeConditionCount > 0 -> pluralStringResource(
+            R.plurals.bookshelf_category_rule_summary,
+            activeConditionCount,
+            activeConditionCount
+        )
+        isRulePaused -> stringResource(R.string.bookshelf_category_rule_paused)
+        else -> null
     }
+    val ruleTextColor = if (activeConditionCount > 0) primaryColor else secondaryColor
 
     SegmentedListItem(
         onClick = onEditClick,
@@ -698,7 +707,7 @@ private fun CategoryItemRow(
                         withStyle(SpanStyle(color = secondaryColor)) {
                             append(" · ")
                         }
-                        withStyle(SpanStyle(color = primaryColor)) {
+                        withStyle(SpanStyle(color = ruleTextColor)) {
                             append(ruleText)
                         }
                     }

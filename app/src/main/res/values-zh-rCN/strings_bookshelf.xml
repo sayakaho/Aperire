@@ -69,6 +69,7 @@
     <string name="bookshelf_category_rule_title">自动归类</string>
     <string name="bookshelf_category_rule_desc">实时归入符合条件的书籍，同时保留手动归类</string>
     <string name="bookshelf_category_rule_presets_label">快捷预设</string>
+    <string name="bookshelf_category_rule_match_title">匹配逻辑</string>
     <string name="bookshelf_category_rule_match_all">满足全部</string>
     <string name="bookshelf_category_rule_match_any">满足任一</string>
     <string name="bookshelf_category_rule_add_condition">添加条件</string>
@@ -91,6 +92,8 @@
     <string name="bookshelf_category_rule_op_not_equals">不等于</string>
     <string name="bookshelf_category_rule_op_not_contains">不包含</string>
     <string name="bookshelf_category_rule_op_regex">正则</string>
+    <string name="bookshelf_category_rule_op_is_empty">为空</string>
+    <string name="bookshelf_category_rule_op_is_not_empty">不为空</string>
     <string name="bookshelf_category_rule_status_reading">在读</string>
     <string name="bookshelf_category_rule_status_unread">未读</string>
     <string name="bookshelf_category_rule_status_finished">已读完</string>
@@ -104,6 +107,7 @@
     <plurals name="bookshelf_category_rule_summary">
         <item quantity="other">自动规则 · %1$d 项条件</item>
     </plurals>
+    <string name="bookshelf_category_rule_paused">自动规则 · 已暂停</string>
     <plurals name="bookshelf_category_book_count">
         <item quantity="other">%1$d 本</item>
     </plurals>
