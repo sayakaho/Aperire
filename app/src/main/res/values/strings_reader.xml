@@ -257,10 +257,6 @@
     <string name="reader_edge_chapter_rail_desc">Chapter progress and flip-peek rail</string>
     <string name="reader_edge_peek_page_counter">%1$d / %2$d</string>
     <string name="reader_edge_peek_percent">%1$d%%</string>
-    <string name="reader_edge_peek_delta_forward">+%1$d</string>
-    <string name="reader_edge_peek_delta_backward">-%1$d</string>
-    <string name="reader_edge_peek_delta_percent_forward">+%1$d%%</string>
-    <string name="reader_edge_peek_delta_percent_backward">-%1$d%%</string>
 
     <!-- Page Mode & Scroll -->
     <string name="reader_settings_section_page_layout">Page layout</string>

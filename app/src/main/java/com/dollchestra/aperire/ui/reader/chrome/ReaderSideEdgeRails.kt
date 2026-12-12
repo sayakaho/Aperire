@@ -10,10 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -22,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -30,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,37 +78,47 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
+import com.dollchestra.aperire.ui.reader.LocalReadingColors
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
-// region 1. 入口与状态控制器
+// region 1. 共享边缘视觉 Token 与通用原语
 
-private object SideEdgeTokens {
+internal object SideEdgeTokens {
     val EdgeTouchStripWidth = 28.dp
     val EdgeVerticalGuardTop = 64.dp
     val EdgeVerticalGuardBottom = 64.dp
-    val BrightnessDragSpan = 220.dp
-    val BrightnessHudWidth = 28.dp
-    val BrightnessHudHeight = 152.dp
-    val BrightnessHudMeniscusHeight = 2.dp
-    const val BRIGHTNESS_HUD_LINGER_MS = 320L
 
-    val ChapterRailMinHeight = 136.dp
-    val ChapterRailMaxHeight = 224.dp
-    const val CHAPTER_RAIL_HEIGHT_FRACTION = 0.34f
-    const val CHAPTER_RAIL_VERTICAL_BIAS = 0.16f
-    val ChapterRailIdleWidth = 2.dp
-    val ChapterRailActiveWidth = 4.dp
-    val ChapterRailIdleDotRadius = 1.75.dp
-    val ChapterRailActiveDotRadius = 3.5.dp
-    val ChapterRailBookmarkDotRadius = 1.5.dp
-    val ChapterRailOriginRingRadius = 3.25.dp
-    val ChapterRailOriginRingStroke = 1.5.dp
+    val TrackCanvasWidth = 14.dp
+    val TrackMinHeight = 136.dp
+    val TrackMaxHeight = 224.dp
+    const val TRACK_HEIGHT_FRACTION = 0.34f
+    const val TRACK_VERTICAL_BIAS = 0.16f
+    const val SHARED_JUMP_TRAIL_VERTICAL_BIAS = -0.34f
+
+    val TrackIdleWidth = 2.dp
+    val TrackActiveWidth = 4.dp
+    val TrackIdleThumbRadius = 2.dp
+    val TrackActiveThumbRadius = 3.25.dp
+    val TrackIdleCutoutWidth = 1.dp
+    val TrackActiveCutoutWidth = 1.5.dp
+    val TrackMarkerDotRadius = 1.5.dp
+    val TrackOriginRingRadius = 3.dp
+    val TrackOriginRingStroke = 1.5.dp
+
+    val OverlayInwardGap = 20.dp
+    val FloatingCapsuleEstimatedHalfHeight = 15.dp
+    const val SURFACE_BORDER_ALPHA = 0.32f
+    const val OVERLAY_ENTER_SCALE = 0.90f
+    const val OVERLAY_EXIT_SCALE = 0.94f
+
+    val BrightnessDragSpan = 220.dp
+    const val BRIGHTNESS_OVERLAY_LINGER_MS = 320L
+
     val ChapterRailMaxPerPageDrag = 38.dp
     val PeekCommitLockThreshold = 44.dp
     val PeekCommitUnlockThreshold = 26.dp
-    val PeekCapsuleEstimatedHalfHeight = 15.dp
     val PeekPullFollowMaxShift = 8.dp
     val PeekArrowPullShift = 2.dp
     const val PEEK_LOCKED_SCALE = 1.04f
@@ -119,6 +126,206 @@ private object SideEdgeTokens {
     const val SCROLL_PREVIEW_DELTA_THRESHOLD = 0.004f
     const val TABULAR_NUMBERS_FEATURE = "tnum"
 }
+
+internal enum class SideEdgeTrackFillDirection {
+    TopToBottom,
+    BottomToTop
+}
+
+@Composable
+internal fun SideEdgeTrack(
+    fractionProvider: () -> Float,
+    trackHeight: Dp,
+    active: Boolean,
+    fillDirection: SideEdgeTrackFillDirection,
+    indicatorColor: Color,
+    contentDescriptionText: String,
+    modifier: Modifier = Modifier,
+    originFractionProvider: () -> Float? = { null },
+    isEmphasizedProvider: () -> Boolean = { false },
+    markerFractions: List<Float> = emptyList(),
+    cutoutColor: Color = LocalReadingColors.current.background
+) {
+    val activeProgressState = animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = MotionTokens.smoothPlacement(),
+        label = "side_edge_track_active_progress"
+    )
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val idleTrackColor = indicatorColor.copy(alpha = 0.14f)
+    val activeTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val idleFillColor = indicatorColor.copy(alpha = 0.44f)
+    val idleThumbColor = indicatorColor.copy(alpha = 0.78f)
+    val idleMarkerColor = indicatorColor.copy(alpha = 0.56f)
+    val activeMarkerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f)
+
+    Canvas(
+        modifier = modifier
+            .semantics { contentDescription = contentDescriptionText }
+            .width(SideEdgeTokens.TrackCanvasWidth)
+            .height(trackHeight)
+    ) {
+        val activeProgress = activeProgressState.value
+        val centerX = size.width / 2f
+        val barWidthPx = lerpFloat(
+            SideEdgeTokens.TrackIdleWidth.toPx(),
+            SideEdgeTokens.TrackActiveWidth.toPx(),
+            activeProgress
+        )
+        val barLeft = centerX - barWidthPx / 2f
+        val barRadius = CornerRadius(barWidthPx / 2f, barWidthPx / 2f)
+
+        val thumbRadiusPx = lerpFloat(
+            SideEdgeTokens.TrackIdleThumbRadius.toPx(),
+            SideEdgeTokens.TrackActiveThumbRadius.toPx(),
+            activeProgress
+        )
+        val cutoutWidthPx = lerpFloat(
+            SideEdgeTokens.TrackIdleCutoutWidth.toPx(),
+            SideEdgeTokens.TrackActiveCutoutWidth.toPx(),
+            activeProgress
+        )
+        // Fixed travel padding keeps the thumb vertically anchored during idle <-> active swell.
+        val travelPadPx = (SideEdgeTokens.TrackActiveThumbRadius + SideEdgeTokens.TrackActiveCutoutWidth).toPx()
+        val usableSpanPx = (size.height - travelPadPx * 2f).coerceAtLeast(0f)
+
+        fun fractionToY(fraction: Float): Float {
+            val clamped = fraction.coerceIn(0f, 1f)
+            return when (fillDirection) {
+                SideEdgeTrackFillDirection.TopToBottom -> travelPadPx + usableSpanPx * clamped
+                SideEdgeTrackFillDirection.BottomToTop -> size.height - travelPadPx - usableSpanPx * clamped
+            }
+        }
+
+        val clampedFraction = fractionProvider().coerceIn(0f, 1f)
+        val thumbY = fractionToY(clampedFraction)
+        val baseTrackColor = lerp(idleTrackColor, activeTrackColor, activeProgress)
+        val fillColor = lerp(idleFillColor, primaryColor, activeProgress)
+        val thumbColor = lerp(idleThumbColor, primaryColor, activeProgress)
+        val markerColor = lerp(idleMarkerColor, activeMarkerColor, activeProgress)
+
+        drawRoundRect(
+            color = baseTrackColor,
+            topLeft = Offset(barLeft, 0f),
+            size = Size(barWidthPx, size.height),
+            cornerRadius = barRadius
+        )
+
+        when (fillDirection) {
+            SideEdgeTrackFillDirection.TopToBottom -> {
+                val fillHeight = thumbY.coerceIn(barWidthPx, size.height)
+                drawRoundRect(
+                    color = fillColor,
+                    topLeft = Offset(barLeft, 0f),
+                    size = Size(barWidthPx, fillHeight),
+                    cornerRadius = barRadius
+                )
+            }
+            SideEdgeTrackFillDirection.BottomToTop -> {
+                val fillHeight = (size.height - thumbY).coerceIn(barWidthPx, size.height)
+                drawRoundRect(
+                    color = fillColor,
+                    topLeft = Offset(barLeft, size.height - fillHeight),
+                    size = Size(barWidthPx, fillHeight),
+                    cornerRadius = barRadius
+                )
+            }
+        }
+
+        val markerRadiusPx = SideEdgeTokens.TrackMarkerDotRadius.toPx()
+        val thumbClearancePx = thumbRadiusPx + cutoutWidthPx + markerRadiusPx
+        markerFractions.forEach { markerFraction ->
+            val markerY = fractionToY(markerFraction)
+            if (abs(markerY - thumbY) > thumbClearancePx) {
+                drawCircle(
+                    color = markerColor,
+                    radius = markerRadiusPx,
+                    center = Offset(centerX, markerY)
+                )
+            }
+        }
+
+        val originFraction = originFractionProvider()
+        if (originFraction != null) {
+            val ringRadiusPx = SideEdgeTokens.TrackOriginRingRadius.toPx()
+            val ringStrokePx = SideEdgeTokens.TrackOriginRingStroke.toPx()
+            val originY = fractionToY(originFraction)
+            drawCircle(
+                color = cutoutColor,
+                radius = ringRadiusPx,
+                center = Offset(centerX, originY)
+            )
+            drawCircle(
+                color = thumbColor.copy(alpha = 0.78f),
+                radius = ringRadiusPx,
+                center = Offset(centerX, originY),
+                style = Stroke(width = ringStrokePx)
+            )
+        }
+
+        if (isEmphasizedProvider()) {
+            drawCircle(
+                color = thumbColor.copy(alpha = 0.22f),
+                radius = thumbRadiusPx * 1.85f,
+                center = Offset(centerX, thumbY)
+            )
+        }
+        drawCircle(
+            color = cutoutColor,
+            radius = thumbRadiusPx + cutoutWidthPx,
+            center = Offset(centerX, thumbY)
+        )
+        drawCircle(
+            color = thumbColor,
+            radius = thumbRadiusPx,
+            center = Offset(centerX, thumbY)
+        )
+    }
+}
+
+@Composable
+internal fun SideEdgeFloatingCapsule(
+    modifier: Modifier = Modifier,
+    emphasized: Boolean = false,
+    content: @Composable RowScope.() -> Unit
+) {
+    val emphasisProgressState = animateFloatAsState(
+        targetValue = if (emphasized) 1f else 0f,
+        animationSpec = MotionTokens.smoothPlacement(),
+        label = "side_edge_capsule_emphasis"
+    )
+    val idleContainer = MaterialTheme.colorScheme.surfaceContainerHigh
+    val emphasizedContainer = MaterialTheme.colorScheme.primaryContainer
+    val idleBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = SideEdgeTokens.SURFACE_BORDER_ALPHA)
+    val emphasizedBorder = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+
+    Box(
+        modifier = modifier
+            .aperireDropShadow(shape = PillShape, level = AperireShadowLevel.Panel)
+            .clip(PillShape)
+            .drawBehind {
+                val p = emphasisProgressState.value
+                val radius = CornerRadius(size.height / 2f, size.height / 2f)
+                drawRoundRect(color = lerp(idleContainer, emphasizedContainer, p), cornerRadius = radius)
+                drawRoundRect(
+                    color = lerp(idleBorder, emphasizedBorder, p),
+                    cornerRadius = radius,
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            content = content
+        )
+    }
+}
+
+// endregion
+
+// region 2. 入口与状态控制器
 
 private data class ChapterPeekUiState(
     val active: Boolean = false,
@@ -140,7 +347,7 @@ private data class EdgeGestureMetrics(
     val topGuardPx: Float,
     val bottomGuardPx: Float,
     val brightnessDragSpanPx: Float,
-    val chapterTrackHeightPx: Float,
+    val trackHeightPx: Float,
     val maxPerPagePx: Float,
     val commitLockThresholdPx: Float,
     val commitUnlockThresholdPx: Float,
@@ -154,7 +361,7 @@ private class SideEdgeRailController(
     initialChapterRailSide: SideEdgeSlot
 ) {
     var isBrightnessDragging by mutableStateOf(false)
-    var brightnessHudSide by mutableStateOf(initialBrightnessSide)
+    var brightnessSide by mutableStateOf(initialBrightnessSide)
     var hudBrightness by mutableFloatStateOf(initialBrightness)
     var lastChapterRailSide by mutableStateOf(initialChapterRailSide)
     var peekState by mutableStateOf(ChapterPeekUiState(side = initialChapterRailSide))
@@ -171,17 +378,22 @@ private class SideEdgeRailController(
     var onPreviewChapterPeek: (Float, Int) -> Unit = { _, _ -> }
     var onCommitChapterPeek: (Float, Int) -> Unit = { _, _ -> }
     var onCancelChapterPeek: (Float, Int) -> Unit = { _, _ -> }
-    var onChapterPeekActiveChange: (Boolean) -> Unit = {}
+    var onActiveDragSideChange: (SideEdgeSlot?) -> Unit = {}
 
     fun cancelActiveGestures() {
         val activePeek = peekState
+        var clearedAny = false
         if (activePeek.active) {
             onCancelChapterPeek(activePeek.originProgress, activePeek.originPage)
             peekState = ChapterPeekUiState(side = lastChapterRailSide)
-            onChapterPeekActiveChange(false)
+            clearedAny = true
         }
         if (isBrightnessDragging) {
             isBrightnessDragging = false
+            clearedAny = true
+        }
+        if (clearedAny) {
+            onActiveDragSideChange(null)
         }
     }
 }
@@ -210,7 +422,7 @@ fun ReaderSideEdgeRails(
     onPreviewChapterPeek: (progress: Float, page: Int) -> Unit,
     onCommitChapterPeek: (progress: Float, page: Int) -> Unit,
     onCancelChapterPeek: (originProgress: Float, originPage: Int) -> Unit,
-    onChapterPeekActiveChange: (Boolean) -> Unit,
+    onActiveDragSideChange: (SideEdgeSlot?) -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -242,7 +454,7 @@ fun ReaderSideEdgeRails(
         controller.onPreviewChapterPeek = onPreviewChapterPeek
         controller.onCommitChapterPeek = onCommitChapterPeek
         controller.onCancelChapterPeek = onCancelChapterPeek
-        controller.onChapterPeekActiveChange = onChapterPeekActiveChange
+        controller.onActiveDragSideChange = onActiveDragSideChange
     }
 
     LaunchedEffect(enabled) {
@@ -266,17 +478,17 @@ fun ReaderSideEdgeRails(
         )
         val leftInset = ReaderEdgeRailMath.computeEdgeMarginInsetDp(margins.leftDp).dp
         val rightInset = ReaderEdgeRailMath.computeEdgeMarginInsetDp(margins.rightDp).dp
-        val chapterTrackHeight = (maxHeight * SideEdgeTokens.CHAPTER_RAIL_HEIGHT_FRACTION)
-            .coerceIn(SideEdgeTokens.ChapterRailMinHeight, SideEdgeTokens.ChapterRailMaxHeight)
+        val sharedTrackHeight = (maxHeight * SideEdgeTokens.TRACK_HEIGHT_FRACTION)
+            .coerceIn(SideEdgeTokens.TrackMinHeight, SideEdgeTokens.TrackMaxHeight)
 
-        val gestureMetrics = remember(density, viewConfiguration, chapterTrackHeight) {
+        val gestureMetrics = remember(density, viewConfiguration, sharedTrackHeight) {
             with(density) {
                 EdgeGestureMetrics(
                     edgeTouchWidthPx = SideEdgeTokens.EdgeTouchStripWidth.toPx(),
                     topGuardPx = SideEdgeTokens.EdgeVerticalGuardTop.toPx(),
                     bottomGuardPx = SideEdgeTokens.EdgeVerticalGuardBottom.toPx(),
                     brightnessDragSpanPx = SideEdgeTokens.BrightnessDragSpan.toPx(),
-                    chapterTrackHeightPx = chapterTrackHeight.toPx(),
+                    trackHeightPx = sharedTrackHeight.toPx(),
                     maxPerPagePx = SideEdgeTokens.ChapterRailMaxPerPageDrag.toPx(),
                     commitLockThresholdPx = SideEdgeTokens.PeekCommitLockThreshold.toPx(),
                     commitUnlockThresholdPx = SideEdgeTokens.PeekCommitUnlockThreshold.toPx(),
@@ -311,8 +523,8 @@ fun ReaderSideEdgeRails(
             suppressIdleChapterRail = suppressIdleChapterRail,
             leftInset = leftInset,
             rightInset = rightInset,
-            chapterTrackHeight = chapterTrackHeight,
-            chapterTrackHeightPx = gestureMetrics.chapterTrackHeightPx,
+            trackHeight = sharedTrackHeight,
+            trackHeightPx = gestureMetrics.trackHeightPx,
             currentChapterFraction = currentChapterFraction,
             bookmarkFractions = chapterBookmarkFractions,
             indicatorColor = indicatorColor
@@ -322,7 +534,7 @@ fun ReaderSideEdgeRails(
 
 // endregion
 
-// region 2. 侧边纵向手势会话状态机
+// region 3. 侧边纵向手势会话状态机
 
 private interface EdgeDragSession {
     fun start()
@@ -448,8 +660,9 @@ private class BrightnessDragSession(
         hitMin = latestBrightness <= ReadingSettings.MIN_CUSTOM_BRIGHTNESS
         hitMax = latestBrightness >= ReadingSettings.MAX_CUSTOM_BRIGHTNESS
         controller.hudBrightness = latestBrightness
-        controller.brightnessHudSide = side
+        controller.brightnessSide = side
         controller.isBrightnessDragging = true
+        controller.onActiveDragSideChange(side)
         haptics.subtleTick()
     }
 
@@ -475,6 +688,7 @@ private class BrightnessDragSession(
 
     override fun finish(cancelled: Boolean) {
         controller.isBrightnessDragging = false
+        controller.onActiveDragSideChange(null)
         controller.onCommitBrightness(false, latestBrightness)
     }
 }
@@ -522,7 +736,7 @@ private class ChapterPeekDragSession(
             totalPages = peekTotalPages,
             isScrollMode = peekScrollMode
         )
-        controller.onChapterPeekActiveChange(true)
+        controller.onActiveDragSideChange(side)
         haptics.subtleTick()
     }
 
@@ -532,7 +746,7 @@ private class ChapterPeekDragSession(
             stepDx = stepDx,
             stepDy = stepDy,
             startFraction = originFraction,
-            trackHeightPx = metrics.chapterTrackHeightPx,
+            trackHeightPx = metrics.trackHeightPx,
             totalPages = peekTotalPages,
             isScrollMode = peekScrollMode,
             maxPerPagePx = metrics.maxPerPagePx
@@ -541,7 +755,7 @@ private class ChapterPeekDragSession(
         val target = ReaderEdgeRailMath.computeChapterPeekTarget(
             startFraction = originFraction,
             deltaY = effectiveScrubDy,
-            trackHeightPx = metrics.chapterTrackHeightPx,
+            trackHeightPx = metrics.trackHeightPx,
             totalPages = peekTotalPages,
             isScrollMode = peekScrollMode,
             maxPerPagePx = metrics.maxPerPagePx,
@@ -614,7 +828,7 @@ private class ChapterPeekDragSession(
             controller.onCancelChapterPeek(originProgress, originPage)
         }
         controller.peekState = ChapterPeekUiState(side = side)
-        controller.onChapterPeekActiveChange(false)
+        controller.onActiveDragSideChange(null)
     }
 
     private fun emitPeekStepHaptic(pagedMode: Boolean, progress: Float) {
@@ -632,7 +846,7 @@ private class ChapterPeekDragSession(
 
 // endregion
 
-// region 3. 侧边视觉渲染组件
+// region 4. 侧边视觉渲染组件
 
 @Composable
 private fun BoxScope.SideEdgeVisualOverlays(
@@ -645,19 +859,22 @@ private fun BoxScope.SideEdgeVisualOverlays(
     suppressIdleChapterRail: Boolean,
     leftInset: Dp,
     rightInset: Dp,
-    chapterTrackHeight: Dp,
-    chapterTrackHeightPx: Float,
+    trackHeight: Dp,
+    trackHeightPx: Float,
     currentChapterFraction: Float,
     bookmarkFractions: List<Float>,
     indicatorColor: Color
 ) {
-    BrightnessHudOverlay(
+    BrightnessEdgeOverlay(
         controller = controller,
         configuredBrightnessSide = configuredBrightnessSide,
         leftInset = leftInset,
-        rightInset = rightInset
+        rightInset = rightInset,
+        trackHeight = trackHeight,
+        trackHeightPx = trackHeightPx,
+        indicatorColor = indicatorColor
     )
-    ChapterRailOverlays(
+    ChapterEdgeOverlay(
         controller = controller,
         configuredChapterRailSide = configuredChapterRailSide,
         canInteractiveChapterRail = canInteractiveChapterRail,
@@ -666,8 +883,8 @@ private fun BoxScope.SideEdgeVisualOverlays(
         suppressIdleChapterRail = suppressIdleChapterRail,
         leftInset = leftInset,
         rightInset = rightInset,
-        chapterTrackHeight = chapterTrackHeight,
-        chapterTrackHeightPx = chapterTrackHeightPx,
+        trackHeight = trackHeight,
+        trackHeightPx = trackHeightPx,
         currentChapterFraction = currentChapterFraction,
         bookmarkFractions = bookmarkFractions,
         indicatorColor = indicatorColor
@@ -675,54 +892,81 @@ private fun BoxScope.SideEdgeVisualOverlays(
 }
 
 @Composable
-private fun BoxScope.BrightnessHudOverlay(
+private fun BoxScope.BrightnessEdgeOverlay(
     controller: SideEdgeRailController,
     configuredBrightnessSide: SideEdgeSlot?,
     leftInset: Dp,
-    rightInset: Dp
+    rightInset: Dp,
+    trackHeight: Dp,
+    trackHeightPx: Float,
+    indicatorColor: Color
 ) {
-    var isBrightnessHudVisible by remember { mutableStateOf(false) }
+    var isBrightnessOverlayVisible by remember { mutableStateOf(false) }
     val isBrightnessDragging = controller.isBrightnessDragging
     LaunchedEffect(isBrightnessDragging) {
         if (isBrightnessDragging) {
-            isBrightnessHudVisible = true
-        } else if (isBrightnessHudVisible) {
-            delay(SideEdgeTokens.BRIGHTNESS_HUD_LINGER_MS)
-            isBrightnessHudVisible = false
+            isBrightnessOverlayVisible = true
+        } else if (isBrightnessOverlayVisible) {
+            delay(SideEdgeTokens.BRIGHTNESS_OVERLAY_LINGER_MS)
+            isBrightnessOverlayVisible = false
         }
     }
 
     SideEffect {
-        if (configuredBrightnessSide != null && !isBrightnessHudVisible) {
-            controller.brightnessHudSide = configuredBrightnessSide
+        if (configuredBrightnessSide != null && !isBrightnessOverlayVisible) {
+            controller.brightnessSide = configuredBrightnessSide
         }
     }
 
-    val isBrightnessOnLeft = controller.brightnessHudSide == SideEdgeSlot.Left
-    AnimatedVisibility(
-        visible = isBrightnessHudVisible,
-        enter = slideInHorizontally(
-            animationSpec = MotionTokens.smoothPlacement(),
-            initialOffsetX = { if (isBrightnessOnLeft) -it / 2 else it / 2 }
-        ) + fadeIn(animationSpec = MotionTokens.smoothPlacement()),
-        exit = slideOutHorizontally(
-            animationSpec = MotionTokens.smoothPlacement(),
-            targetOffsetX = { if (isBrightnessOnLeft) -it / 2 else it / 2 }
-        ) + fadeOut(animationSpec = MotionTokens.smoothPlacement()),
-        modifier = Modifier
-            .align(if (isBrightnessOnLeft) Alignment.CenterStart else Alignment.CenterEnd)
-            .displayCutoutPadding()
-            .padding(
-                start = if (isBrightnessOnLeft) leftInset + 10.dp else 0.dp,
-                end = if (isBrightnessOnLeft) 0.dp else rightInset + 10.dp
-            )
+    val trackAlphaState = animateFloatAsState(
+        targetValue = if (isBrightnessOverlayVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = 150),
+        label = "brightness_edge_track_alpha"
+    )
+    val shouldComposeTrack by remember { derivedStateOf { trackAlphaState.value > 0.005f } }
+
+    val isOnRight = controller.brightnessSide == SideEdgeSlot.Right
+    val edgeAlignment = BiasAlignment(
+        horizontalBias = if (isOnRight) 1f else -1f,
+        verticalBias = SideEdgeTokens.TRACK_VERTICAL_BIAS
+    )
+    val brightnessDesc = stringResource(R.string.reader_edge_brightness_desc)
+
+    if (shouldComposeTrack) {
+        SideEdgeTrack(
+            fractionProvider = { normalizeBrightnessFraction(controller.hudBrightness) },
+            trackHeight = trackHeight,
+            active = true,
+            fillDirection = SideEdgeTrackFillDirection.BottomToTop,
+            indicatorColor = indicatorColor,
+            contentDescriptionText = brightnessDesc,
+            modifier = Modifier
+                .align(edgeAlignment)
+                .displayCutoutPadding()
+                .padding(
+                    start = if (isOnRight) 0.dp else leftInset,
+                    end = if (isOnRight) rightInset else 0.dp
+                )
+                .graphicsLayer { alpha = trackAlphaState.value }
+        )
+    }
+
+    SideEdgeAnchoredCapsule(
+        visible = isBrightnessOverlayVisible,
+        isOnRight = isOnRight,
+        edgeAlignment = edgeAlignment,
+        leftInset = leftInset,
+        rightInset = rightInset,
+        trackHeightPx = trackHeightPx,
+        fillDirection = SideEdgeTrackFillDirection.BottomToTop,
+        fractionProvider = { normalizeBrightnessFraction(controller.hudBrightness) }
     ) {
-        EdgeBrightnessHudCapsule(brightnessProvider = { controller.hudBrightness })
+        BrightnessEdgeCapsule(brightnessProvider = { controller.hudBrightness })
     }
 }
 
 @Composable
-private fun BoxScope.ChapterRailOverlays(
+private fun BoxScope.ChapterEdgeOverlay(
     controller: SideEdgeRailController,
     configuredChapterRailSide: SideEdgeSlot?,
     canInteractiveChapterRail: Boolean,
@@ -731,8 +975,8 @@ private fun BoxScope.ChapterRailOverlays(
     suppressIdleChapterRail: Boolean,
     leftInset: Dp,
     rightInset: Dp,
-    chapterTrackHeight: Dp,
-    chapterTrackHeightPx: Float,
+    trackHeight: Dp,
+    trackHeightPx: Float,
     currentChapterFraction: Float,
     bookmarkFractions: List<Float>,
     indicatorColor: Color
@@ -757,28 +1001,31 @@ private fun BoxScope.ChapterRailOverlays(
 
     val chapterRailSide = if (isPeeking) controller.peekState.side else controller.lastChapterRailSide
     val isChapterOnRight = chapterRailSide == SideEdgeSlot.Right
-    val chapterRailAlignment = BiasAlignment(
+    val edgeAlignment = BiasAlignment(
         horizontalBias = if (isChapterOnRight) 1f else -1f,
-        verticalBias = SideEdgeTokens.CHAPTER_RAIL_VERTICAL_BIAS
+        verticalBias = SideEdgeTokens.TRACK_VERTICAL_BIAS
     )
+    val chapterRailDesc = stringResource(R.string.reader_edge_chapter_rail_desc)
 
     if (shouldComposeRail) {
-        ChapterEdgeTrack(
+        SideEdgeTrack(
             fractionProvider = {
                 val peek = controller.peekState
                 if (peek.active) peek.targetProgress else currentChapterFraction
             },
+            trackHeight = trackHeight,
+            active = isPeeking,
+            fillDirection = SideEdgeTrackFillDirection.TopToBottom,
+            indicatorColor = indicatorColor,
+            contentDescriptionText = chapterRailDesc,
             originFractionProvider = {
                 val peek = controller.peekState
                 if (peek.active) peek.originFraction else null
             },
-            isCommitLockedProvider = { controller.peekState.isCommitLocked },
-            bookmarkFractions = bookmarkFractions,
-            trackHeight = chapterTrackHeight,
-            isPeeking = isPeeking,
-            indicatorColor = indicatorColor,
+            isEmphasizedProvider = { controller.peekState.isCommitLocked },
+            markerFractions = bookmarkFractions,
             modifier = Modifier
-                .align(chapterRailAlignment)
+                .align(edgeAlignment)
                 .displayCutoutPadding()
                 .padding(
                     start = if (isChapterOnRight) 0.dp else leftInset,
@@ -788,46 +1035,80 @@ private fun BoxScope.ChapterRailOverlays(
         )
     }
 
-    val capsuleTransformOrigin = TransformOrigin(if (isChapterOnRight) 1f else 0f, 0.5f)
-    AnimatedVisibility(
+    SideEdgeAnchoredCapsule(
         visible = isPeeking,
-        enter = scaleIn(
-            animationSpec = MotionTokens.bouncyInteractive(),
-            initialScale = 0.90f,
-            transformOrigin = capsuleTransformOrigin
-        ) + fadeIn(animationSpec = MotionTokens.smoothPlacement()),
-        exit = scaleOut(
-            animationSpec = MotionTokens.smoothPlacement(),
-            targetScale = 0.94f,
-            transformOrigin = capsuleTransformOrigin
-        ) + fadeOut(animationSpec = MotionTokens.smoothPlacement()),
-        modifier = Modifier
-            .align(chapterRailAlignment)
-            .displayCutoutPadding()
-            .padding(
-                start = if (isChapterOnRight) 0.dp else leftInset + 22.dp,
-                end = if (isChapterOnRight) rightInset + 22.dp else 0.dp
-            )
-            .graphicsLayer {
-                val halfTrackPx = chapterTrackHeightPx / 2f
-                val halfCapsulePx = SideEdgeTokens.PeekCapsuleEstimatedHalfHeight.toPx()
-                val clampedLimit = (halfTrackPx - halfCapsulePx).coerceAtLeast(0f)
-                translationY = ((controller.peekState.targetProgress - 0.5f) * chapterTrackHeightPx)
-                    .coerceIn(-clampedLimit, clampedLimit)
-            }
+        isOnRight = isChapterOnRight,
+        edgeAlignment = edgeAlignment,
+        leftInset = leftInset,
+        rightInset = rightInset,
+        trackHeightPx = trackHeightPx,
+        fillDirection = SideEdgeTrackFillDirection.TopToBottom,
+        fractionProvider = { controller.peekState.targetProgress }
     ) {
-        ChapterFlipPeekCapsule(state = controller.peekState)
+        ChapterPeekCapsule(state = controller.peekState)
     }
 }
 
 @Composable
-private fun EdgeBrightnessHudCapsule(
+private fun BoxScope.SideEdgeAnchoredCapsule(
+    visible: Boolean,
+    isOnRight: Boolean,
+    edgeAlignment: Alignment,
+    leftInset: Dp,
+    rightInset: Dp,
+    trackHeightPx: Float,
+    fillDirection: SideEdgeTrackFillDirection,
+    fractionProvider: () -> Float,
+    content: @Composable () -> Unit
+) {
+    val capsuleTransformOrigin = TransformOrigin(if (isOnRight) 1f else 0f, 0.5f)
+    AnimatedVisibility(
+        visible = visible,
+        enter = scaleIn(
+            animationSpec = MotionTokens.bouncyInteractive(),
+            initialScale = SideEdgeTokens.OVERLAY_ENTER_SCALE,
+            transformOrigin = capsuleTransformOrigin
+        ) + fadeIn(animationSpec = MotionTokens.smoothPlacement()),
+        exit = scaleOut(
+            animationSpec = MotionTokens.smoothPlacement(),
+            targetScale = SideEdgeTokens.OVERLAY_EXIT_SCALE,
+            transformOrigin = capsuleTransformOrigin
+        ) + fadeOut(animationSpec = MotionTokens.smoothPlacement()),
+        modifier = Modifier
+            .align(edgeAlignment)
+            .displayCutoutPadding()
+            .padding(
+                start = if (isOnRight) 0.dp else leftInset + SideEdgeTokens.OverlayInwardGap,
+                end = if (isOnRight) rightInset + SideEdgeTokens.OverlayInwardGap else 0.dp
+            )
+            .graphicsLayer {
+                val visualFraction = when (fillDirection) {
+                    SideEdgeTrackFillDirection.TopToBottom -> fractionProvider().coerceIn(0f, 1f)
+                    SideEdgeTrackFillDirection.BottomToTop -> 1f - fractionProvider().coerceIn(0f, 1f)
+                }
+                val halfTrackPx = trackHeightPx / 2f
+                val halfCapsulePx = SideEdgeTokens.FloatingCapsuleEstimatedHalfHeight.toPx()
+                val clampedLimit = (halfTrackPx - halfCapsulePx).coerceAtLeast(0f)
+                translationY = ((visualFraction - 0.5f) * trackHeightPx)
+                    .coerceIn(-clampedLimit, clampedLimit)
+            }
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun BrightnessEdgeCapsule(
     brightnessProvider: () -> Float
 ) {
-    val desc = stringResource(R.string.reader_edge_brightness_desc)
-    val fillColor = MaterialTheme.colorScheme.primaryContainer
-    val meniscusColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-    val iconTint = MaterialTheme.colorScheme.primary
+    val percent by remember(brightnessProvider) {
+        derivedStateOf {
+            (brightnessProvider().coerceIn(
+                ReadingSettings.MIN_CUSTOM_BRIGHTNESS,
+                ReadingSettings.MAX_CUSTOM_BRIGHTNESS
+            ) * 100f).roundToInt().coerceIn(1, 100)
+        }
+    }
     val iconTier by remember(brightnessProvider) {
         derivedStateOf {
             val clamped = brightnessProvider().coerceIn(
@@ -846,259 +1127,73 @@ private fun EdgeBrightnessHudCapsule(
         1 -> AperireIcons.Brightness6
         else -> AperireIcons.BrightnessHigh
     }
+    val percentText = stringResource(R.string.reader_brightness_percent, percent)
 
-    Surface(
-        shape = PillShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)),
-        modifier = Modifier
-            .width(SideEdgeTokens.BrightnessHudWidth)
-            .height(SideEdgeTokens.BrightnessHudHeight)
-            .semantics { contentDescription = desc }
-            .aperireDropShadow(shape = PillShape, level = AperireShadowLevel.Panel)
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val clamped = brightnessProvider().coerceIn(
-                    ReadingSettings.MIN_CUSTOM_BRIGHTNESS,
-                    ReadingSettings.MAX_CUSTOM_BRIGHTNESS
-                )
-                val fillHeight = (size.height * clamped).coerceIn(0f, size.height)
-                val fillTop = size.height - fillHeight
-                drawRect(
-                    color = fillColor,
-                    topLeft = Offset(0f, fillTop),
-                    size = Size(size.width, fillHeight)
-                )
-                if (fillHeight > 0f && clamped < 0.99f) {
-                    drawRect(
-                        color = meniscusColor,
-                        topLeft = Offset(0f, fillTop),
-                        size = Size(size.width, SideEdgeTokens.BrightnessHudMeniscusHeight.toPx())
-                    )
-                }
-            }
-            Icon(
-                imageVector = brightnessIcon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp)
-                    .size(14.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun ChapterEdgeTrack(
-    fractionProvider: () -> Float,
-    originFractionProvider: () -> Float?,
-    isCommitLockedProvider: () -> Boolean,
-    bookmarkFractions: List<Float>,
-    trackHeight: Dp,
-    isPeeking: Boolean,
-    indicatorColor: Color,
-    modifier: Modifier = Modifier
-) {
-    val desc = stringResource(R.string.reader_edge_chapter_rail_desc)
-    val peekProgressState = animateFloatAsState(
-        targetValue = if (isPeeking) 1f else 0f,
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "chapter_rail_peek_progress"
-    )
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val idleActiveColor = indicatorColor.copy(alpha = 0.44f)
-    val idleTrackColor = indicatorColor.copy(alpha = 0.13f)
-    val peekTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
-    val idleDotColor = indicatorColor.copy(alpha = 0.72f)
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val idleBookmarkColor = indicatorColor.copy(alpha = 0.56f)
-    val peekBookmarkColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f)
-
-    Canvas(
-        modifier = modifier
-            .semantics { contentDescription = desc }
-            .width(12.dp)
-            .height(trackHeight)
-    ) {
-        val peekProgress = peekProgressState.value
-        val centerX = size.width / 2f
-        val barWidthPx = lerpFloat(
-            SideEdgeTokens.ChapterRailIdleWidth.toPx(),
-            SideEdgeTokens.ChapterRailActiveWidth.toPx(),
-            peekProgress
+    SideEdgeFloatingCapsule {
+        Icon(
+            imageVector = brightnessIcon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(14.dp)
         )
-        val barLeft = centerX - barWidthPx / 2f
-        val barRadius = CornerRadius(barWidthPx / 2f, barWidthPx / 2f)
-        val clampedFraction = fractionProvider().coerceIn(0f, 1f)
-        val baseTrackColor = lerp(idleTrackColor, peekTrackColor, peekProgress)
-        val activeColor = lerp(idleActiveColor, primaryColor, peekProgress)
-        val dotColor = lerp(idleDotColor, primaryColor, peekProgress)
-        val bookmarkColor = lerp(idleBookmarkColor, peekBookmarkColor, peekProgress)
-
-        drawRoundRect(
-            color = baseTrackColor,
-            topLeft = Offset(barLeft, 0f),
-            size = Size(barWidthPx, size.height),
-            cornerRadius = barRadius
-        )
-
-        val activeHeight = (size.height * clampedFraction).coerceIn(barWidthPx, size.height)
-        drawRoundRect(
-            color = activeColor,
-            topLeft = Offset(barLeft, 0f),
-            size = Size(barWidthPx, activeHeight),
-            cornerRadius = barRadius
-        )
-
-        val bookmarkRadiusPx = SideEdgeTokens.ChapterRailBookmarkDotRadius.toPx()
-        bookmarkFractions.forEach { bookmarkFraction ->
-            val y = (size.height * bookmarkFraction.coerceIn(0f, 1f))
-                .coerceIn(bookmarkRadiusPx, size.height - bookmarkRadiusPx)
-            drawCircle(
-                color = bookmarkColor,
-                radius = bookmarkRadiusPx,
-                center = Offset(centerX, y)
-            )
-        }
-
-        val originFraction = originFractionProvider()
-        if (originFraction != null) {
-            val ringRadiusPx = SideEdgeTokens.ChapterRailOriginRingRadius.toPx()
-            val ringStrokePx = SideEdgeTokens.ChapterRailOriginRingStroke.toPx()
-            val originY = (size.height * originFraction.coerceIn(0f, 1f))
-                .coerceIn(ringRadiusPx, size.height - ringRadiusPx)
-            drawCircle(
-                color = surfaceColor,
-                radius = ringRadiusPx,
-                center = Offset(centerX, originY)
-            )
-            drawCircle(
-                color = dotColor.copy(alpha = 0.78f),
-                radius = ringRadiusPx,
-                center = Offset(centerX, originY),
-                style = Stroke(width = ringStrokePx)
-            )
-        }
-
-        val dotRadiusPx = lerpFloat(
-            SideEdgeTokens.ChapterRailIdleDotRadius.toPx(),
-            SideEdgeTokens.ChapterRailActiveDotRadius.toPx(),
-            peekProgress
-        )
-        val dotY = (size.height * clampedFraction).coerceIn(dotRadiusPx, size.height - dotRadiusPx)
-        if (isCommitLockedProvider()) {
-            drawCircle(
-                color = dotColor.copy(alpha = 0.22f),
-                radius = dotRadiusPx * 1.7f,
-                center = Offset(centerX, dotY)
-            )
-        }
-        drawCircle(
-            color = dotColor,
-            radius = dotRadiusPx,
-            center = Offset(centerX, dotY)
+        Text(
+            text = percentText,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontFeatureSettings = SideEdgeTokens.TABULAR_NUMBERS_FEATURE
+            ),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
         )
     }
 }
 
 @Composable
-private fun ChapterFlipPeekCapsule(
+private fun ChapterPeekCapsule(
     state: ChapterPeekUiState
 ) {
-    val lockProgressState = animateFloatAsState(
-        targetValue = if (state.isCommitLocked) 1f else 0f,
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "peek_pill_lock_progress"
-    )
     val lockedScaleState = animateFloatAsState(
         targetValue = if (state.isCommitLocked) SideEdgeTokens.PEEK_LOCKED_SCALE else 1f,
         animationSpec = MotionTokens.bouncyInteractive(),
         label = "peek_pill_scale"
     )
-
-    val idleContainer = MaterialTheme.colorScheme.surfaceContainerHigh
-    val lockedContainer = MaterialTheme.colorScheme.primaryContainer
-    val idleBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
-    val lockedBorder = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
     val contentColor = if (state.isCommitLocked) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-
     val primaryText = if (!state.isScrollMode && state.totalPages > 1) {
         stringResource(R.string.reader_edge_peek_page_counter, state.targetPage, state.totalPages)
     } else {
         stringResource(R.string.reader_edge_peek_percent, (state.targetProgress * 100f).roundToInt().coerceIn(0, 100))
     }
-    val deltaText = resolvePeekDeltaText(state)
     val isOnRight = state.side == SideEdgeSlot.Right
 
-    Box(
-        modifier = Modifier
-            .graphicsLayer {
-                val shiftPx = SideEdgeTokens.PeekPullFollowMaxShift.toPx() * state.inwardPullFraction
-                translationX = if (isOnRight) -shiftPx else shiftPx
-                val scale = lockedScaleState.value
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = TransformOrigin(if (isOnRight) 1f else 0f, 0.5f)
-            }
-            .aperireDropShadow(shape = PillShape, level = AperireShadowLevel.Panel)
-            .clip(PillShape)
-            .drawBehind {
-                val p = lockProgressState.value
-                val radius = CornerRadius(size.height / 2f, size.height / 2f)
-                drawRoundRect(color = lerp(idleContainer, lockedContainer, p), cornerRadius = radius)
-                drawRoundRect(
-                    color = lerp(idleBorder, lockedBorder, p),
-                    cornerRadius = radius,
-                    style = Stroke(width = 1.dp.toPx())
-                )
-            }
+    SideEdgeFloatingCapsule(
+        emphasized = state.isCommitLocked,
+        modifier = Modifier.graphicsLayer {
+            val shiftPx = SideEdgeTokens.PeekPullFollowMaxShift.toPx() * state.inwardPullFraction
+            translationX = if (isOnRight) -shiftPx else shiftPx
+            val scale = lockedScaleState.value
+            scaleX = scale
+            scaleY = scale
+            transformOrigin = TransformOrigin(if (isOnRight) 1f else 0f, 0.5f)
+        }
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-        ) {
-            if (isOnRight) {
-                PeekLockIndicator(state = state, isOnRight = true)
-            }
+        if (isOnRight) {
+            PeekLockIndicator(state = state, isOnRight = true)
+        }
 
-            Text(
-                text = primaryText,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFeatureSettings = SideEdgeTokens.TABULAR_NUMBERS_FEATURE
-                ),
-                fontWeight = FontWeight.SemiBold,
-                color = contentColor
-            )
+        Text(
+            text = primaryText,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontFeatureSettings = SideEdgeTokens.TABULAR_NUMBERS_FEATURE
+            ),
+            fontWeight = FontWeight.SemiBold,
+            color = contentColor
+        )
 
-            AnimatedVisibility(
-                visible = state.hasMovedFromOrigin && !state.isCommitLocked && deltaText != null,
-                enter = expandHorizontally(animationSpec = MotionTokens.smoothPlacement()) +
-                    fadeIn(animationSpec = MotionTokens.smoothPlacement()),
-                exit = shrinkHorizontally(animationSpec = MotionTokens.smoothPlacement()) +
-                    fadeOut(animationSpec = MotionTokens.smoothPlacement())
-            ) {
-                Text(
-                    text = deltaText.orEmpty(),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFeatureSettings = SideEdgeTokens.TABULAR_NUMBERS_FEATURE
-                    ),
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                )
-            }
-
-            if (!isOnRight) {
-                PeekLockIndicator(state = state, isOnRight = false)
-            }
+        if (!isOnRight) {
+            PeekLockIndicator(state = state, isOnRight = false)
         }
     }
 }
@@ -1162,24 +1257,9 @@ private fun PeekLockIndicator(
     }
 }
 
-@Composable
-private fun resolvePeekDeltaText(state: ChapterPeekUiState): String? {
-    if (!state.hasMovedFromOrigin) return null
-    if (!state.isScrollMode && state.totalPages > 1) {
-        val pageDelta = state.targetPage - state.originPage
-        if (pageDelta == 0) return null
-        return if (pageDelta > 0) {
-            stringResource(R.string.reader_edge_peek_delta_forward, pageDelta)
-        } else {
-            stringResource(R.string.reader_edge_peek_delta_backward, abs(pageDelta))
-        }
-    }
-    val percentDelta = ((state.targetProgress - state.originFraction) * 100f).roundToInt()
-    if (percentDelta == 0) return null
-    return if (percentDelta > 0) {
-        stringResource(R.string.reader_edge_peek_delta_percent_forward, percentDelta)
-    } else {
-        stringResource(R.string.reader_edge_peek_delta_percent_backward, abs(percentDelta))
-    }
+private fun normalizeBrightnessFraction(brightness: Float): Float {
+    val span = (ReadingSettings.MAX_CUSTOM_BRIGHTNESS - ReadingSettings.MIN_CUSTOM_BRIGHTNESS)
+        .coerceAtLeast(0.001f)
+    return ((brightness - ReadingSettings.MIN_CUSTOM_BRIGHTNESS) / span).coerceIn(0f, 1f)
 }
 // endregion

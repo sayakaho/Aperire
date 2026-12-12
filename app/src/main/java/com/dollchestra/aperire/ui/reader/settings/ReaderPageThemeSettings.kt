@@ -77,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -1592,7 +1593,6 @@ private fun SideEdgeSlotTargetBox(
             ) {
                 if (hasContent) {
                     SideEdgeSlotPreview(
-                        slot = slot,
                         components = components,
                         settings = settings,
                         previewForeground = previewForeground
@@ -1622,7 +1622,6 @@ private fun SideEdgeSlotTargetBox(
 
 @Composable
 private fun SideEdgeSlotPreview(
-    slot: SideEdgeSlot,
     components: List<SideEdgeComponent>,
     settings: ReadingSettings,
     previewForeground: Color
@@ -1635,14 +1634,16 @@ private fun SideEdgeSlotPreview(
         components.forEach { component ->
             when (component) {
                 SideEdgeComponent.JumpTrail -> SideEdgeJumpTrailMiniPreview(
-                    isRight = slot == SideEdgeSlot.Right,
                     alphaScale = if (settings.jumpTrailDisplayMode == JumpTrailDisplayMode.Always) 1f else 0.65f,
                     foreground = previewForeground
                 )
                 SideEdgeComponent.EdgeBrightness -> SideEdgeBrightnessMiniPreview(
                     foreground = previewForeground
                 )
-                SideEdgeComponent.ChapterEdgeRail -> SideEdgeChapterRailMiniPreview(
+                SideEdgeComponent.ChapterEdgeRail -> SideEdgeTrackMiniPreview(
+                    fillFromBottom = false,
+                    trackHeight = 38.dp,
+                    fillFraction = 0.45f,
                     alphaScale = if (settings.chapterEdgeRailMode == ChapterEdgeRailMode.Always) 1f else 0.55f,
                     foreground = previewForeground
                 )
@@ -1653,39 +1654,35 @@ private fun SideEdgeSlotPreview(
 
 @Composable
 private fun SideEdgeJumpTrailMiniPreview(
-    isRight: Boolean,
     alphaScale: Float,
     foreground: Color
 ) {
     Column(
-        horizontalAlignment = if (isRight) Alignment.End else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = Modifier.width(16.dp)
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(4.dp)
-                .clip(CircleShape)
+                .width(3.dp)
+                .height(8.dp)
+                .clip(PillShape)
                 .background(foreground.copy(alpha = 0.78f * alphaScale))
         )
         Box(
             modifier = Modifier
-                .width(12.dp)
-                .height(2.dp)
+                .size(3.5.dp)
                 .clip(CircleShape)
                 .background(foreground.copy(alpha = 0.58f * alphaScale))
         )
         Box(
             modifier = Modifier
-                .width(9.dp)
-                .height(2.dp)
+                .size(3.dp)
                 .clip(CircleShape)
                 .background(foreground.copy(alpha = 0.44f * alphaScale))
         )
         Box(
             modifier = Modifier
-                .width(6.dp)
-                .height(2.dp)
+                .size(2.5.dp)
                 .clip(CircleShape)
                 .background(foreground.copy(alpha = 0.32f * alphaScale))
         )
@@ -1703,38 +1700,37 @@ private fun SideEdgeBrightnessMiniPreview(
         Icon(
             imageVector = AperireIcons.Brightness6,
             contentDescription = null,
-            tint = foreground.copy(alpha = 0.76f),
-            modifier = Modifier.size(12.dp)
+            tint = foreground.copy(alpha = 0.78f),
+            modifier = Modifier.size(11.dp)
         )
-        Box(
-            contentAlignment = Alignment.BottomCenter,
-            modifier = Modifier
-                .width(6.dp)
-                .height(26.dp)
-                .clip(PillShape)
-                .background(foreground.copy(alpha = 0.16f))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(15.dp)
-                    .clip(PillShape)
-                    .background(foreground.copy(alpha = 0.68f))
-            )
-        }
+        SideEdgeTrackMiniPreview(
+            fillFromBottom = true,
+            trackHeight = 28.dp,
+            fillFraction = 0.58f,
+            alphaScale = 0.85f,
+            foreground = foreground
+        )
     }
 }
 
 @Composable
-private fun SideEdgeChapterRailMiniPreview(
+private fun SideEdgeTrackMiniPreview(
+    fillFromBottom: Boolean,
+    trackHeight: Dp,
+    fillFraction: Float,
     alphaScale: Float,
     foreground: Color
 ) {
+    val thumbSize = 5.5.dp
+    val clamped = fillFraction.coerceIn(0f, 1f)
+    val fillHeight = (trackHeight * clamped).coerceAtLeast(3.dp)
+    val thumbOffsetFromAnchor = (fillHeight - thumbSize / 2f).coerceIn(0.dp, trackHeight - thumbSize)
+
     Box(
-        contentAlignment = Alignment.TopCenter,
+        contentAlignment = if (fillFromBottom) Alignment.BottomCenter else Alignment.TopCenter,
         modifier = Modifier
             .width(10.dp)
-            .height(38.dp)
+            .height(trackHeight)
     ) {
         Box(
             modifier = Modifier
@@ -1746,16 +1742,19 @@ private fun SideEdgeChapterRailMiniPreview(
         Box(
             modifier = Modifier
                 .width(2.5.dp)
-                .height(17.dp)
+                .height(fillHeight)
                 .clip(PillShape)
                 .background(foreground.copy(alpha = 0.62f * alphaScale))
         )
         Box(
             modifier = Modifier
-                .padding(top = 14.dp)
-                .size(5.dp)
+                .padding(
+                    top = if (fillFromBottom) 0.dp else thumbOffsetFromAnchor,
+                    bottom = if (fillFromBottom) thumbOffsetFromAnchor else 0.dp
+                )
+                .size(thumbSize)
                 .clip(CircleShape)
-                .background(foreground.copy(alpha = 0.85f * alphaScale))
+                .background(foreground.copy(alpha = 0.88f * alphaScale))
         )
     }
 }

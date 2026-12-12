@@ -134,6 +134,7 @@ import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationTab
 import com.dollchestra.aperire.ui.reader.chrome.ReaderSearchPanel
 import com.dollchestra.aperire.ui.reader.chrome.ReaderSelectionToolbar
 import com.dollchestra.aperire.ui.reader.chrome.ReaderSideEdgeRails
+import com.dollchestra.aperire.ui.reader.chrome.SideEdgeTokens
 import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarMetrics
 import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarOverlay
 import com.dollchestra.aperire.ui.reader.chrome.ReaderTopBar
@@ -232,7 +233,7 @@ fun ReaderScreen(
     var canvasBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var activeGalleryAnchor by remember { mutableStateOf<BookImageAnchor?>(null) }
     var isJumpTrailMenuOpen by remember { mutableStateOf(false) }
-    var isChapterEdgePeekActive by remember { mutableStateOf(false) }
+    var activeSideEdgeDragSide by remember { mutableStateOf<SideEdgeSlot?>(null) }
 
     val isControlsVisible = chromeMode is ReaderChromeMode.Controls
     val activeDockPanel = (chromeMode as? ReaderChromeMode.Controls)?.activePanel ?: ReaderDockPanel.Progress
@@ -650,7 +651,7 @@ fun ReaderScreen(
                         onCancelChapterPeek = { originProgress, originPage ->
                             engineController?.seekInChapter(originProgress, originPage, ChapterSeekMode.CANCEL)
                         },
-                        onChapterPeekActiveChange = { isChapterEdgePeekActive = it }
+                        onActiveDragSideChange = { activeSideEdgeDragSide = it }
                     ) {
                         ReaderStatusBarHost(
                             visible = !isControlsVisible && isContentReady && !isCoverChapter,
@@ -754,7 +755,7 @@ fun ReaderScreen(
                 isContentReady = isContentReady,
                 isCoverChapter = isCoverChapter,
                 isVerticalWriting = isVerticalWriting,
-                isChapterEdgePeekActive = isChapterEdgePeekActive,
+                activeEdgeDragSide = activeSideEdgeDragSide,
                 indicatorColor = readingColors.onBackground,
                 isMenuOpen = isJumpTrailMenuOpen,
                 onNotifyMenuOpen = viewModel::setJumpTrailMenuExpanded,
@@ -1691,14 +1692,22 @@ private fun computeJumpTrailLayout(
 ): JumpTrailLayout {
     val jumpTrailSide = settings.sideOf(SideEdgeComponent.JumpTrail)
     val chapterRailSide = settings.sideOf(SideEdgeComponent.ChapterEdgeRail)
-    val sharesSideWithChapterRail = jumpTrailSide != null && jumpTrailSide == chapterRailSide
+    val brightnessSide = settings.sideOf(SideEdgeComponent.EdgeBrightness)
     val hasInteractiveChapterRail = settings.pageMode == PageMode.Scroll || totalPages > 1
+    val sharesSideWithVerticalRail = jumpTrailSide != null && (
+        jumpTrailSide == brightnessSide ||
+            (jumpTrailSide == chapterRailSide && hasInteractiveChapterRail)
+        )
     val effectiveSide = jumpTrailSide ?: SideEdgeSlot.Right
     val trailMargins = settings.pageMarginsFor(isVerticalWriting)
     return JumpTrailLayout(
         side = effectiveSide,
         edgeMarginDp = if (effectiveSide == SideEdgeSlot.Left) trailMargins.leftDp else trailMargins.rightDp,
-        verticalBias = if (sharesSideWithChapterRail && hasInteractiveChapterRail) -0.34f else 0.24f
+        verticalBias = if (sharesSideWithVerticalRail) {
+            SideEdgeTokens.SHARED_JUMP_TRAIL_VERTICAL_BIAS
+        } else {
+            SideEdgeTokens.TRACK_VERTICAL_BIAS
+        }
     )
 }
 
@@ -1768,7 +1777,7 @@ private fun ReaderJumpTrailHost(
     isContentReady: Boolean,
     isCoverChapter: Boolean,
     isVerticalWriting: Boolean,
-    isChapterEdgePeekActive: Boolean,
+    activeEdgeDragSide: SideEdgeSlot?,
     indicatorColor: Color,
     isMenuOpen: Boolean,
     onNotifyMenuOpen: (Boolean) -> Unit,
@@ -1798,7 +1807,7 @@ private fun ReaderJumpTrailHost(
         onCloseMenu = { onMenuOpenChange(false) }
     )
 
-    val showJumpTrailRail = isEligible && !isChapterEdgePeekActive && when (settings.jumpTrailDisplayMode) {
+    val showJumpTrailRail = isEligible && activeEdgeDragSide != jumpTrailSide && when (settings.jumpTrailDisplayMode) {
         JumpTrailDisplayMode.AutoHide -> isAutoHideRailVisible
         JumpTrailDisplayMode.Always -> true
     }

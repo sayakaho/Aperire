@@ -254,10 +254,6 @@
     <string name="reader_edge_chapter_rail_desc">本章进度与书口速翻轨</string>
     <string name="reader_edge_peek_page_counter">%1$d / %2$d</string>
     <string name="reader_edge_peek_percent">%1$d%%</string>
-    <string name="reader_edge_peek_delta_forward">+%1$d</string>
-    <string name="reader_edge_peek_delta_backward">-%1$d</string>
-    <string name="reader_edge_peek_delta_percent_forward">+%1$d%%</string>
-    <string name="reader_edge_peek_delta_percent_backward">-%1$d%%</string>
 
     <!-- 翻页模式与滚动控制 (Page Mode & Scroll) -->
     <string name="reader_settings_section_page_layout">页面布局</string>

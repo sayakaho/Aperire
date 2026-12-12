@@ -55,7 +55,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp as lerpFloat
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReaderEdgeRailMath
 import com.dollchestra.aperire.domain.reader.ReadingAnchor
@@ -67,12 +69,14 @@ import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 import kotlin.math.roundToInt
 
-private const val MAX_VISIBLE_TICKS = 6
-private const val RAIL_VERTICAL_BIAS = 0.24f
-private val RAIL_TOUCH_WIDTH = 28.dp
-private val RAIL_DOT_SIZE = 4.5.dp
-private val RAIL_TICK_HEIGHT = 2.dp
-private val RAIL_TICK_SPACING = 6.dp
+private const val MAX_VISIBLE_ANCHORS = 6
+private val HEAD_IDLE_WIDTH = 3.dp
+private val HEAD_EXPANDED_WIDTH = 4.dp
+private val HEAD_IDLE_HEIGHT = 10.dp
+private val HEAD_EXPANDED_HEIGHT = 12.dp
+private val HEAD_HALO_INFLATE = 2.5.dp
+private val RAIL_VERTICAL_PAD = 3.dp
+private val TRAIL_DOT_STEP = 7.dp
 private val MENU_MIN_WIDTH = 220.dp
 private val MENU_MAX_WIDTH = 280.dp
 private val MENU_MAX_HEIGHT = 360.dp
@@ -80,11 +84,11 @@ private val MENU_CORNER_RADIUS = 20.dp
 private val MENU_ITEM_CORNER_RADIUS = 12.dp
 private val MENU_SHAPE = RoundedCornerShape(MENU_CORNER_RADIUS)
 private val MENU_ITEM_SHAPE = RoundedCornerShape(MENU_ITEM_CORNER_RADIUS)
-private val RAIL_TICK_WIDTHS = arrayOf(10.dp, 8.dp, 6.dp)
-private val RAIL_TICK_ALPHAS = floatArrayOf(0.58f, 0.44f, 0.36f, 0.28f)
+private val TRAIL_DOT_RADII = arrayOf(1.85.dp, 1.65.dp, 1.45.dp, 1.3.dp, 1.15.dp)
+private val TRAIL_DOT_ALPHAS = floatArrayOf(0.56f, 0.44f, 0.36f, 0.28f, 0.24f)
 
 /**
- * 外边距竖排点线足迹条与展开式预览菜单，支持左/右侧边缘镜像贴合。
+ * 外边距竖排胶囊点列足迹条与展开式预览菜单，与侧边轨共用中轴线与浮层材质。
  *
  * 视觉上仅占用极窄的页边距空间；点击区只消费单击事件，不拦截边缘滑动返回或翻页手势。
  */
@@ -100,10 +104,11 @@ fun ReaderJumpTrailOverlay(
     onSelectAnchor: (index: Int) -> Unit,
     modifier: Modifier = Modifier,
     side: SideEdgeSlot = SideEdgeSlot.Right,
-    verticalBias: Float = RAIL_VERTICAL_BIAS
+    verticalBias: Float = SideEdgeTokens.TRACK_VERTICAL_BIAS
 ) {
     val haptics = AperireHaptics.current
     val isRight = side == SideEdgeSlot.Right
+    val edgeInset = ReaderEdgeRailMath.computeEdgeMarginInsetDp(edgeMarginDp).dp
     val railAlignment = BiasAlignment(
         horizontalBias = if (isRight) 1f else -1f,
         verticalBias = verticalBias
@@ -127,12 +132,12 @@ fun ReaderJumpTrailOverlay(
             visible = menuExpanded && anchors.isNotEmpty(),
             enter = scaleIn(
                 animationSpec = MotionTokens.bouncyInteractive(),
-                initialScale = 0.92f,
+                initialScale = SideEdgeTokens.OVERLAY_ENTER_SCALE,
                 transformOrigin = menuTransformOrigin
             ) + fadeIn(animationSpec = MotionTokens.smoothPlacement()),
             exit = scaleOut(
                 animationSpec = MotionTokens.smoothPlacement(),
-                targetScale = 0.94f,
+                targetScale = SideEdgeTokens.OVERLAY_EXIT_SCALE,
                 transformOrigin = menuTransformOrigin
             ) + fadeOut(animationSpec = MotionTokens.smoothPlacement()),
             modifier = Modifier
@@ -140,8 +145,8 @@ fun ReaderJumpTrailOverlay(
                 .displayCutoutPadding()
                 .navigationBarsPadding()
                 .padding(
-                    start = if (isRight) 24.dp else 28.dp,
-                    end = if (isRight) 28.dp else 24.dp,
+                    start = if (isRight) 24.dp else edgeInset + SideEdgeTokens.OverlayInwardGap,
+                    end = if (isRight) edgeInset + SideEdgeTokens.OverlayInwardGap else 24.dp,
                     top = 12.dp,
                     bottom = 12.dp
                 )
@@ -171,7 +176,7 @@ fun ReaderJumpTrailOverlay(
         ) {
             JumpTrailMarginRail(
                 anchorCount = anchors.size,
-                edgeMarginDp = edgeMarginDp,
+                edgeInset = edgeInset,
                 isRight = isRight,
                 indicatorColor = indicatorColor,
                 menuExpanded = menuExpanded,
@@ -187,28 +192,27 @@ fun ReaderJumpTrailOverlay(
 @Composable
 private fun JumpTrailMarginRail(
     anchorCount: Int,
-    edgeMarginDp: Float,
+    edgeInset: Dp,
     isRight: Boolean,
     indicatorColor: Color,
     menuExpanded: Boolean,
     onToggleMenu: () -> Unit
 ) {
     val railDesc = stringResource(R.string.reader_jump_trail_desc)
-    val tickCount = anchorCount.coerceAtMost(MAX_VISIBLE_TICKS)
-    val edgeInset = ReaderEdgeRailMath.computeEdgeMarginInsetDp(edgeMarginDp).dp
+    val trailingDotCount = (anchorCount - 1).coerceIn(0, MAX_VISIBLE_ANCHORS - 1)
     val expandProgressState = animateFloatAsState(
         targetValue = if (menuExpanded) 1f else 0f,
         animationSpec = MotionTokens.smoothPlacement(),
         label = "jumpTrailExpandProgress"
     )
     val primaryColor = MaterialTheme.colorScheme.primary
-    val idleDotColor = indicatorColor.copy(alpha = 0.72f)
-    val railContentHeight = RAIL_DOT_SIZE + (RAIL_TICK_SPACING + RAIL_TICK_HEIGHT) * tickCount
+    val idleHeadColor = indicatorColor.copy(alpha = 0.76f)
+    val railContentHeight = RAIL_VERTICAL_PAD * 2 + HEAD_EXPANDED_HEIGHT + TRAIL_DOT_STEP * trailingDotCount
 
     Box(
         contentAlignment = if (isRight) Alignment.CenterEnd else Alignment.CenterStart,
         modifier = Modifier
-            .width(RAIL_TOUCH_WIDTH)
+            .width(SideEdgeTokens.EdgeTouchStripWidth)
             .semantics(mergeDescendants = true) {
                 contentDescription = railDesc
                 role = Role.Button
@@ -229,39 +233,54 @@ private fun JumpTrailMarginRail(
     ) {
         Canvas(
             modifier = Modifier
-                .width(RAIL_TICK_WIDTHS[0])
+                .width(SideEdgeTokens.TrackCanvasWidth)
                 .height(railContentHeight)
         ) {
             val expand = expandProgressState.value
-            val dotRadius = RAIL_DOT_SIZE.toPx() / 2f
-            val dotCenterX = if (isRight) size.width - dotRadius else dotRadius
-            drawCircle(
-                color = lerp(idleDotColor, primaryColor, expand),
-                radius = dotRadius,
-                center = Offset(dotCenterX, dotRadius)
+            val centerX = size.width / 2f
+            val padPx = RAIL_VERTICAL_PAD.toPx()
+            val headSlotHeightPx = HEAD_EXPANDED_HEIGHT.toPx()
+            val headWidthPx = lerpFloat(HEAD_IDLE_WIDTH.toPx(), HEAD_EXPANDED_WIDTH.toPx(), expand)
+            val headHeightPx = lerpFloat(HEAD_IDLE_HEIGHT.toPx(), headSlotHeightPx, expand)
+            val headTop = padPx + (headSlotHeightPx - headHeightPx) / 2f
+            val headLeft = centerX - headWidthPx / 2f
+
+            if (expand > 0.01f) {
+                val haloInflatePx = HEAD_HALO_INFLATE.toPx()
+                val haloW = headWidthPx + haloInflatePx * 2f
+                val haloH = headHeightPx + haloInflatePx * 2f
+                drawRoundRect(
+                    color = primaryColor.copy(alpha = 0.20f * expand),
+                    topLeft = Offset(centerX - haloW / 2f, headTop - haloInflatePx),
+                    size = Size(haloW, haloH),
+                    cornerRadius = CornerRadius(haloW / 2f, haloW / 2f)
+                )
+            }
+
+            drawRoundRect(
+                color = lerp(idleHeadColor, primaryColor, expand),
+                topLeft = Offset(headLeft, headTop),
+                size = Size(headWidthPx, headHeightPx),
+                cornerRadius = CornerRadius(headWidthPx / 2f, headWidthPx / 2f)
             )
 
-            val tickHeightPx = RAIL_TICK_HEIGHT.toPx()
-            val tickSpacingPx = RAIL_TICK_SPACING.toPx()
-            val tickRadius = CornerRadius(tickHeightPx / 2f, tickHeightPx / 2f)
-            var cursorY = RAIL_DOT_SIZE.toPx() + tickSpacingPx
-            for (index in 0 until tickCount) {
-                val tickWidthPx = RAIL_TICK_WIDTHS[index.coerceAtMost(RAIL_TICK_WIDTHS.lastIndex)].toPx()
-                val baseAlpha = RAIL_TICK_ALPHAS[index.coerceAtMost(RAIL_TICK_ALPHAS.lastIndex)]
-                val tickColor = if (index == 0) {
-                    lerp(indicatorColor.copy(alpha = baseAlpha), primaryColor.copy(alpha = 0.78f), expand)
+            val dotStepPx = TRAIL_DOT_STEP.toPx()
+            var cursorY = padPx + headSlotHeightPx + dotStepPx * 0.72f
+            for (index in 0 until trailingDotCount) {
+                val radiusPx = TRAIL_DOT_RADII[index.coerceAtMost(TRAIL_DOT_RADII.lastIndex)].toPx()
+                val baseAlpha = TRAIL_DOT_ALPHAS[index.coerceAtMost(TRAIL_DOT_ALPHAS.lastIndex)]
+                val dotColor = if (index == 0) {
+                    lerp(indicatorColor.copy(alpha = baseAlpha), primaryColor.copy(alpha = 0.74f), expand)
                 } else {
-                    val targetAlpha = (baseAlpha + 0.14f).coerceAtMost(0.85f)
+                    val targetAlpha = (baseAlpha + 0.16f).coerceAtMost(0.82f)
                     indicatorColor.copy(alpha = baseAlpha + (targetAlpha - baseAlpha) * expand)
                 }
-                val leftX = if (isRight) size.width - tickWidthPx else 0f
-                drawRoundRect(
-                    color = tickColor,
-                    topLeft = Offset(leftX, cursorY),
-                    size = Size(tickWidthPx, tickHeightPx),
-                    cornerRadius = tickRadius
+                drawCircle(
+                    color = dotColor,
+                    radius = radiusPx,
+                    center = Offset(centerX, cursorY)
                 )
-                cursorY += tickHeightPx + tickSpacingPx
+                cursorY += dotStepPx
             }
         }
     }
@@ -276,7 +295,10 @@ private fun JumpTrailMenuCard(
         shape = MENU_SHAPE,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 6.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = SideEdgeTokens.SURFACE_BORDER_ALPHA)
+        ),
         modifier = Modifier
             .widthIn(min = MENU_MIN_WIDTH, max = MENU_MAX_WIDTH)
             .heightIn(max = MENU_MAX_HEIGHT)
