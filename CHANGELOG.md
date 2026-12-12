@@ -4,6 +4,38 @@ All notable changes to **Aperire** are documented in this file. Subsequent relea
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.4](https://github.com/sayakaho/Aperire/compare/v0.1.3...v0.1.4) (2026-12-12)
+
+
+### Features
+
+* **bookshelf:** add flat list appearance mode ([b3da7d8](https://github.com/sayakaho/Aperire/commit/b3da7d85804d9a5179d4ad879645400792916ce2))
+* **bookshelf:** enhance category assignment, auto-rules and management ([b7a6571](https://github.com/sayakaho/Aperire/commit/b7a657167d85dc19e07315b38bf6dc6f16daad10))
+* **designsystem:** add per-digit AperireNumberTicker and adopt in book import ([2151655](https://github.com/sayakaho/Aperire/commit/215165526dde0792088ab215e2065a5692bcae18))
+* **ui:** add AperireTickerText and adopt number ticker across stats and counters ([010a5c1](https://github.com/sayakaho/Aperire/commit/010a5c16131549a1840068776ad4793c0118e7f6))
+* **update:** add automatic background update checks with root update sheet host ([c980be9](https://github.com/sayakaho/Aperire/commit/c980be9662f96c51e7e2979375acac3d7a57fe37))
+
+
+### Bug Fixes
+
+* **designsystem:** eliminate arc gauge center jitter with directional transition ([91223ba](https://github.com/sayakaho/Aperire/commit/91223bab03226a29ba789850fbf8d224db7cb1b4))
+* **reader:** support SAF content URIs for TXT chapter loading via unified BookReadChannel ([1cff9a7](https://github.com/sayakaho/Aperire/commit/1cff9a7cc79d2357f5c138cb2cae43ff055f5868))
+
+
+### Performance Improvements
+
+* **parser:** optimize EPUB, TXT, MOBI and AZW3 parsing pipelines ([4a02870](https://github.com/sayakaho/Aperire/commit/4a02870f73409a2e3145e93a3d023d4f65e71113))
+* **reader:** optimize engine hot paths, eliminate per-frame allocations, and collapse redundant state ([9cd2f87](https://github.com/sayakaho/Aperire/commit/9cd2f875e0b3bc9c6256fc740ac97ef96569dd2d))
+* **reader:** optimize reader chrome hot paths and collapse redundant state ([e5e4476](https://github.com/sayakaho/Aperire/commit/e5e44763eb162272138302b007fc921a2c0ffb4b))
+
+
+### Refactoring
+
+* **appearance:** streamline color engine, theme reveal, picker and settings UI ([6d18882](https://github.com/sayakaho/Aperire/commit/6d18882ba1784cb5b4efad64dbbd60547eeca4d8))
+* **reader:** isolate recomposition hosts, decouple adjacent book sorting, and remove duplicate overlays ([51771c6](https://github.com/sayakaho/Aperire/commit/51771c669284a132ef5a6bd53234c9dea148f015))
+* **settings:** optimize book management settings UI, SAF permissions and state ([244ef2c](https://github.com/sayakaho/Aperire/commit/244ef2c41e572a818191c8c2ae935a7c8e748077))
+* **web-reader:** purge dead layers and optimize layout/highlight hot paths ([3910b52](https://github.com/sayakaho/Aperire/commit/3910b52bdb326ae7ce21924deed5f0f78678ca99))
+
 ## [0.1.3](https://github.com/sayakaho/Aperire/compare/v0.1.2...v0.1.3) (2026-12-11)
 
 
