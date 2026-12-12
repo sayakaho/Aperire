@@ -45,7 +45,6 @@ import com.dollchestra.aperire.domain.library.ReadingSession
 import com.dollchestra.aperire.domain.reader.BookSearchMatch
 import com.dollchestra.aperire.ui.reader.engine.BookSessionPool
 import java.io.File
-import java.io.FileInputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
@@ -1138,17 +1137,8 @@ class BookRepository internal constructor(
                 EpubParser.extractChapterSnippet(openedArchive, paths, maxLength)
             }
         } else {
-            val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
-            if (sandboxFile != null) {
-                FileInputStream(sandboxFile).channel.use { channel ->
-                    TxtParser.loadChapterSnippet(channel, book.charset, chapter, maxLength)
-                }
-            } else {
-                BookStorageHelper.openFileDescriptor(context, book.fileUri).use { pfd ->
-                    FileInputStream(pfd.fileDescriptor).channel.use { channel ->
-                        TxtParser.loadChapterSnippet(channel, book.charset, chapter, maxLength)
-                    }
-                }
+            BookStorageHelper.openReadChannel(context, book.fileUri).use { source ->
+                TxtParser.loadChapterSnippet(source.channel, book.charset, chapter, maxLength)
             }
         }
     }
@@ -1184,17 +1174,8 @@ class BookRepository internal constructor(
                 EpubParser.extractChapterBlocks(archive, chapter)
             }
         } else {
-            val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
-            if (sandboxFile != null) {
-                FileInputStream(sandboxFile).channel.use { channel ->
-                    TxtParser.extractChapterBlocks(channel, book.charset, chapter)
-                }
-            } else {
-                BookStorageHelper.openFileDescriptor(context, book.fileUri).use { pfd ->
-                    FileInputStream(pfd.fileDescriptor).channel.use { channel ->
-                        TxtParser.extractChapterBlocks(channel, book.charset, chapter)
-                    }
-                }
+            BookStorageHelper.openReadChannel(context, book.fileUri).use { source ->
+                TxtParser.extractChapterBlocks(source.channel, book.charset, chapter)
             }
         }
     }
@@ -1304,8 +1285,7 @@ class BookRepository internal constructor(
                 }
             }
         } else {
-            val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
-            val scanChannel: suspend (java.nio.channels.FileChannel) -> Unit = { channel ->
+            BookStorageHelper.openReadChannel(context, book.fileUri).use { source ->
                 for ((idx, chapter) in chapters.withIndex()) {
                     currentCoroutineContext().ensureActive()
                     val remaining = maxResults - collected.size
@@ -1313,7 +1293,7 @@ class BookRepository internal constructor(
                         truncated = true
                         break
                     }
-                    val chapterMatches = TxtParser.searchChapter(channel, book.charset, chapter, trimmed, remaining + 1)
+                    val chapterMatches = TxtParser.searchChapter(source.channel, book.charset, chapter, trimmed, remaining + 1)
                     if (chapterMatches.size > remaining) {
                         collected.addAll(chapterMatches.take(remaining))
                         truncated = true
@@ -1325,13 +1305,6 @@ class BookRepository internal constructor(
                     } else {
                         reportIfNeeded(idx + 1)
                     }
-                }
-            }
-            if (sandboxFile != null) {
-                FileInputStream(sandboxFile).channel.use { scanChannel(it) }
-            } else {
-                BookStorageHelper.openFileDescriptor(context, book.fileUri).use { pfd ->
-                    FileInputStream(pfd.fileDescriptor).channel.use { scanChannel(it) }
                 }
             }
         }

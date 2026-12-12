@@ -15,6 +15,7 @@ import com.dollchestra.aperire.data.parser.BookArchiveOpener
 import com.dollchestra.aperire.data.parser.ChineseScriptConverter
 import com.dollchestra.aperire.data.parser.epub.EpubChapterPipeline
 import com.dollchestra.aperire.data.parser.TxtParser
+import com.dollchestra.aperire.data.storage.BookReadChannel
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
@@ -27,7 +28,6 @@ import com.dollchestra.aperire.domain.reader.READER_INTERNAL_PREFIX
 import com.dollchestra.aperire.domain.reader.READER_VIRTUAL_ORIGIN
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import java.io.ByteArrayInputStream
-import java.io.FileInputStream
 import java.nio.channels.FileChannel
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -41,6 +41,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
+private const val TAG = "BookAssetProvider"
+
 internal class BookSession(
     private val context: Context,
     val book: Book,
@@ -52,7 +54,7 @@ internal class BookSession(
     private var internalArchive: BookArchive? = null
     private val archiveLock = Any()
 
-    private var txtChannel: FileChannel? = null
+    private var txtReadChannel: BookReadChannel? = null
     private val txtLock = Any()
     private val txtChapterCache = LruCache<Int, String>(64)
 
@@ -75,7 +77,7 @@ internal class BookSession(
 
     fun hasOpenArchive(): Boolean = synchronized(archiveLock) { internalArchive != null }
 
-    fun hasOpenTxtChannel(): Boolean = synchronized(txtLock) { txtChannel != null }
+    fun hasOpenTxtChannel(): Boolean = synchronized(txtLock) { txtReadChannel != null }
 
     fun resolveArchive(): BookArchive? {
         if (isClosed.get()) return null
@@ -107,26 +109,22 @@ internal class BookSession(
             if (isClosed.get()) {
                 null
             } else {
-                txtChannel ?: run {
-                    var openedChannel: FileChannel? = null
+                txtReadChannel?.channel ?: run {
+                    var opened: BookReadChannel? = null
                     val result = runCatching {
-                        if (txtChannelFactory != null) {
-                            openedChannel = txtChannelFactory.invoke()
-                        } else {
-                            val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
-                            if (sandboxFile != null && sandboxFile.exists()) {
-                                openedChannel = FileInputStream(sandboxFile).channel
-                            }
-                        }
-                        openedChannel
+                        opened = txtChannelFactory?.let { BookReadChannel(it.invoke()) }
+                            ?: BookStorageHelper.openReadChannel(context, book.fileUri)
+                        opened
+                    }.onFailure { error ->
+                        Log.w(TAG, "Failed to open TXT channel for bookId=${book.id}: ${error.message}")
                     }.getOrNull()
 
                     if (result == null || isClosed.get()) {
-                        runCatching { openedChannel?.close() }
+                        runCatching { opened?.close() }
                         null
                     } else {
-                        txtChannel = result
-                        result
+                        txtReadChannel = result
+                        result.channel
                     }
                 }
             }
@@ -172,8 +170,8 @@ internal class BookSession(
             internalArchive = null
         }
         synchronized(txtLock) {
-            runCatching { txtChannel?.close() }
-            txtChannel = null
+            runCatching { txtReadChannel?.close() }
+            txtReadChannel = null
             txtChapterCache.evictAll()
         }
         pipeline.clearCache()
@@ -837,7 +835,6 @@ class BookAssetProvider(
         @Volatile
         var expandedPreloadWindowEnabled: Boolean = false
 
-        private const val TAG = "BookAssetProvider"
         private const val MEDIA_CACHE_CONTROL = "public, max-age=86400, immutable"
         private const val DEFAULT_HARVEST_START_DELAY_MS = 1_500L
         private const val FOREGROUND_YIELD_WINDOW_MS = 16L

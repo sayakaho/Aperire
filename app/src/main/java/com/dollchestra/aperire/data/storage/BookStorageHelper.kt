@@ -38,6 +38,26 @@ data class CommittedCover(
     val createdNewFile: Boolean
 )
 
+class BookReadChannel(
+    val channel: FileChannel,
+    private val pfd: ParcelFileDescriptor? = null
+) : AutoCloseable {
+    override fun close() {
+        var firstError: IOException? = null
+        try {
+            channel.close()
+        } catch (e: IOException) {
+            firstError = e
+        }
+        try {
+            pfd?.close()
+        } catch (e: IOException) {
+            if (firstError == null) firstError = e else firstError.addSuppressed(e)
+        }
+        if (firstError != null) throw firstError
+    }
+}
+
 /**
  * 本地沙盒与外部 SAF 书籍文件的底层存储访问与物理状态探针工具。
  */
@@ -397,6 +417,24 @@ object BookStorageHelper {
             } catch (e: FileNotFoundException) {
                 throw BookFileNotFoundException(fileUri, e)
             }
+        }
+    }
+
+    /**
+     * 打开支持随机偏移读取的只读通道，自动适配沙盒文件与 SAF 原位 URI，并在关闭时统一释放底层描述符。
+     */
+    fun openReadChannel(context: Context, fileUri: String): BookReadChannel {
+        val sandboxFile = getSandboxFileOrNull(context, fileUri)
+        if (sandboxFile != null) {
+            if (!sandboxFile.exists()) throw BookFileNotFoundException(fileUri)
+            return BookReadChannel(FileInputStream(sandboxFile).channel)
+        }
+        val pfd = openFileDescriptor(context, fileUri)
+        return try {
+            BookReadChannel(FileInputStream(pfd.fileDescriptor).channel, pfd)
+        } catch (t: Throwable) {
+            runCatching { pfd.close() }.onFailure { t.addSuppressed(it) }
+            throw t
         }
     }
 
