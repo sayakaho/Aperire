@@ -10,7 +10,7 @@
 
 1. **书目即一等公民（Work-First SSOT）**：`books` 表仅表达书目档案本身（稳定 `bookUuid`、书架意图 `shelfState`、出版元数据、封面资产与阅读快照），彻底脱离本地物理文件生命周期。
 2. **阅读行为永不随源文件蒸发**：`reading_progress`、`reading_history`、`bookmarks`、`book_category_cross_ref` 均归属书目档案 `books(id)`，且历史与书签在落库时固化章节标题快照。释放本地缓存、移出书架（归档）、换版本或无源文件恢复 `.aperire` 备份时，全部记录与封面 100% 完整保留。
-3. **阅读源即插拔附件（`book_sources`）**：本地沙箱文件、SAF 原位引用、Google Drive、OneDrive、WebDAV、S3 兼容存储及官方扩展在线书源统一抽象在 `book_sources`（1:0..1 伴生表）中；`chapters` 与 `book_manifests` 属于当前已挂载源的可重建解析缓存，远程作品的追踪状态与在线章节缓存则由 `remote_book_bindings` 与 `remote_chapter_cache` 按 `bookUuid` 关联托管。
+3. **阅读源即插拔附件（`book_sources`）**：本地沙箱文件、SAF 原位引用、Google Drive、OneDrive、WebDAV、S3 兼容存储及外部扩展在线书源统一抽象在 `book_sources`（1:0..1 伴生表）中；`chapters` 与 `book_manifests` 属于当前已挂载源的可重建解析缓存，远程作品的追踪状态与在线章节缓存则由 `remote_book_bindings` 与 `remote_chapter_cache` 按 `bookUuid` 关联托管。
 4. **意图与可用性正交**：
    - 书架意图：`ShelfState`（`ON_SHELF` / `ARCHIVED`）
    - 源可用性：`SourceAvailability`（`READY_LOCAL` / `REMOTE_AVAILABLE` / `MISSING_LOCAL` / `UNATTACHED`）
@@ -19,7 +19,9 @@
 
 ---
 
-## 2. 数据库 ER 拓扑图（14 张实体表 · Room v1）
+## 2. 数据库 ER 拓扑图（14 张实体表 · Room v3）
+
+> Schema 导出位于 [`core/data/schemas/com.dollchestra.aperire.data.db.AppDatabase/`](../../core/data/schemas/com.dollchestra.aperire.data.db.AppDatabase/)，已配置 `AutoMigration(1 → 2)`（新增远程书目/章节缓存表）与 `AutoMigration(2 → 3)`（`chapters` 新增 `remoteChapterId`）。下图中 `books` 共 35 列，完整呈现主结构与出版/排版方向扩展列。
 
 ```mermaid
 erDiagram
@@ -42,9 +44,26 @@ erDiagram
         TEXT shelfState
         INTEGER shelfStateUpdatedAt
         TEXT title
+        TEXT originalTitle
+        TEXT titleSort
+        TEXT subtitle
         TEXT author
+        TEXT authorSort
+        TEXT illustrator
+        TEXT translator
         TEXT series
         REAL seriesPosition
+        TEXT publisher
+        TEXT publishDate
+        TEXT isbn
+        TEXT language
+        TEXT subjects
+        TEXT rights
+        TEXT publicationType
+        TEXT extent
+        TEXT sourceUrl
+        TEXT pageProgressionDirection
+        TEXT primaryWritingMode
         TEXT description
         INTEGER wordCount
         INTEGER totalChapters
@@ -101,6 +120,7 @@ erDiagram
         INTEGER charCount
         TEXT resourcePath
         TEXT anchorId
+        TEXT remoteChapterId
     }
 
     reading_progress {
@@ -147,6 +167,16 @@ erDiagram
         INTEGER updatedAt
     }
 
+    book_category_cross_ref {
+        INTEGER bookId PK, FK
+        INTEGER categoryId PK, FK
+    }
+
+    bookshelf_state {
+        INTEGER id PK
+        INTEGER selectedCategoryId FK
+    }
+
     remote_book_bindings {
         TEXT bookUuid PK
         TEXT extensionId UK
@@ -191,8 +221,9 @@ erDiagram
 
 | 组件 | 源码文件 | 职责 |
 | :--- | :--- | :--- |
-| **Database** | [`AppDatabase.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/db/AppDatabase.kt) | Room 数据库，托管 14 个实体表与 5 个 DAO（Schema 导出位于 `core/data/schemas/`）。 |
+| **Database** | [`AppDatabase.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/db/AppDatabase.kt) | Room v3 数据库（WAL 模式、`AutoMigration` 1→2→3），托管 14 个实体表与 5 个 DAO（Schema 位于 `core/data/schemas/`）。 |
 | **Book DB** | [`BookDb.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/db/BookDb.kt) | `books`、`book_sources`、`book_fingerprints`、`book_tombstones`、`book_manifests`、`chapters`、`reading_progress` 与 `BookWithSource` 投影。 |
+| **Category / History / Annotation DB** | [`CategoryDb.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/db/CategoryDb.kt) · [`ReadingHistoryDb.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/db/ReadingHistoryDb.kt) · [`AnnotationDb.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/db/AnnotationDb.kt) | 书架分类及自动规则、当前选中分类状态、阅读会话时间轴与书签持久化。 |
 | **Remote Book DB** | [`RemoteBookDb.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/db/RemoteBookDb.kt) | `remote_book_bindings`（远程作品映射与追更角标）与 `remote_chapter_cache`（章节本地文件缓存与内容哈希）。 |
 | **Book Repository** | [`BookRepository.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/repository/BookRepository.kt) | 书目生命周期事务、一级热缓存、内容寻址封面读写、双轨进度节流与阅读会话持久化。 |
 | **Library Service** | [`BookLibraryService.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/repository/BookLibraryService.kt) | 并发导入管线、指纹自动复活、`attachLocalSourceToBook` 手动关联、`addCloudBookToShelf` 免下载入架与原位自愈。 |

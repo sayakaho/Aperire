@@ -214,6 +214,7 @@ Aperire/
 │   └── detekt/                     # Detekt ＆ Compose 静的解析ルールとベースライン
 ├── docs/
 │   ├── architecture/               # システム・サブシステム設計仕様書
+│   ├── guides/                     # 外部拡張開発・実践ガイド
 │   ├── i18n/                       # 多言語 README（簡体字中国語 / 日本語）
 │   └── personal-drive-build.md     # 個人向け Google Drive OAuth ビルドガイド
 ├── extensions/
@@ -238,7 +239,8 @@ Aperire/
 
 包括的なアーキテクチャドキュメント、技術仕様、コントリビューター向けガイドは [ドキュメントポータル](../README.md) にまとめられています：
 
-- **アーキテクチャ**：[システム概要](../architecture/overview.md) · [ディレクトリ構成](../architecture/directory-structure.md) · [Web リーダーエンジン](../architecture/web-reader-engine.md) · [拡張機能エンジン](../architecture/extensions.md) · [TXT パイプライン](../architecture/txt-pipeline.md) · [データ永続化](../architecture/data-persistence.md) · [クラウド同期](../architecture/cloud-sync.md)
+- **アーキテクチャ**：[システム概要](../architecture/overview.md) · [ディレクトリ構成](../architecture/directory-structure.md) · [フォーマット解析・取り込みパイプライン](../architecture/book-ingestion-and-parsers.md) · [TXT パイプライン](../architecture/txt-pipeline.md) · [Web リーダーエンジン](../architecture/web-reader-engine.md) · [拡張機能エンジン](../architecture/extensions.md) · [データ永続化](../architecture/data-persistence.md) · [クラウド同期](../architecture/cloud-sync.md) · [デザインシステム](../architecture/design-system.md)
+- **ガイド**：[外部拡張開発ガイド](../guides/extension-development.md) · [個人向け Google Drive ビルドガイド](../personal-drive-build.md)
 
 コントリビューションガイドラインについては [`CONTRIBUTING.md`](../../.github/CONTRIBUTING.md)、コーディングエージェント向けのルールと不変条件については [`AGENTS.md`](../../AGENTS.md) を参照してください。
 

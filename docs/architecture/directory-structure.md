@@ -25,9 +25,9 @@ core/data/
 │   ├── db/                  # Room 数据库配置、DAO 与 Entity（含远程书目与章节缓存表）
 │   ├── diagnostics/         # 诊断日志采集与导出
 │   ├── extension/           # QuickJS 沙箱运行时、域名白名单 HTTP 桥、HTML 清洗、加密 Cookie、热更新与离线下载
-│   ├── parser/              # EPUB / MOBI / AZW3 / TXT 物理文件底层解码与章节清洗管道
+│   ├── parser/              # EPUB / MOBI / AZW3 / TXT 底层解码、TxtChapterSplitter、统一 BookArchive 与 BookSessionPool
 │   ├── preferences/         # DataStore Preferences 响应式偏好设置与硬件加密存储
-│   ├── remote/              # Google Drive / OneDrive / WebDAV / S3 云端同步、传输与封面搜索
+│   ├── remote/              # Google Drive / OneDrive / WebDAV / S3 云端同步、子树扫描、传输队列与封面搜索
 │   ├── repository/          # 面向 UI 供给的业务仓储（聚合 Room/DataStore 暴露只读 Flow）
 │   ├── storage/             # 沙箱文件存储、内容寻址封面库、定时备份与空间统计
 │   └── tts/                 # 系统 Text-to-Speech 播放调度控制器
@@ -56,11 +56,14 @@ config/
 ├── compose/                 # 共享 Compose 稳定性配置（compose_compiler_config.conf）
 └── detekt/                  # 全仓共享 Detekt 规则与基线
 
-web-reader/                  # EPUB / MOBI / AZW3 / TXT / 在线连载 WebView 渲染微内核（TypeScript 实现，自动打包）
+web-reader/                  # EPUB / MOBI / AZW3 / TXT / 外部扩展在线连载 WebView 渲染微内核（TypeScript 实现，自动打包）
 ├── src/
 │   ├── bridge.ts            # Chromium JavaBridge 跨端事件收发调度
 │   ├── gestures.ts          # 水平多指触摸拦截与阻尼手势平滑处理
-│   ├── stage/               # 单章原子化排版舞台、两级内存缓存与分页/滚动/竖排 RTL 布局
+│   ├── selection.ts         # 文本选区几何定位与原生工具栏锚点上报
+│   ├── search-highlight.ts  # 书内全文检索命中高亮
+│   ├── tts-highlight.ts     # 系统 TTS 朗读段落实时追踪高亮
+│   ├── stage/               # 单章原子化排版舞台、有界 ChapterCache、分页/滚动/竖排 RTL、空行/多图/阅读区压暗
 │   ├── store.ts             # 响应式全局状态机
 │   └── theme.ts             # CSS 变量动态注入与图片暗色自适应压暗
 └── package.json
@@ -84,11 +87,13 @@ extensions/                  # 中立扩展协议 SDK（零内置站点解析代
 - **`domain/extension/*`（书源扩展契约领域）**：
   - 扩展清单、能力声明、筛选器/作品/章节 DTO、远程书目绑定模型与域名白名单/限流异常。
 - **`domain/library/*`（藏书馆与书架领域）**：
-  - 书架分类与展示设置（`Bookshelf.kt`）、书籍扫描与目录监控（`BookManagementSettings.kt`）、阅读会话与历史时间轴（`ReadingHistory.kt`）。
+  - 书架分类、自然排序与展示设置（`Bookshelf.kt`、`BookshelfNaturalSort.kt`、`CategoryAutoRule.kt`、`GroupAliasRule.kt`、`CjkVariantFold.kt`）、书籍扫描与云端传输模型（`BookManagementSettings.kt`、`CloudTransfer.kt`）、阅读会话与历史时间轴定位（`ReadingHistory.kt`、`HistoryTimelineLocator.kt`）。
 - **`domain/reader/*`（阅读器引擎全闭环领域）**：
-  - 整合阅读器专属配置输入（`ReadingSettings.kt`）、无状态物理几何与寻址算子（`ReaderSeekMath.kt`, `ReaderGestureMath.kt`, `ReaderPathMath.kt`, `ReaderDockMath.kt`）与跨端通信契约（`EpubBridgeProtocol.kt`），形成高内聚闭环。
-- **`domain/system/*`（全局系统偏好与云配置）**：
-  - 外观动态取色与明暗主题（`AppearanceSettings.kt`）、云同步服务类型/用户档案/传输策略/连接凭据（`CloudSync.kt`）。
+  - 整合阅读器排版/交互配置（`ReadingSettings.kt`）、无状态物理几何与寻址算子（`ReaderSeekMath.kt`、`ReaderGestureMath.kt`、`PageTurnMath.kt`、`ReaderPathMath.kt`、`ReaderDockMath.kt`、`ReaderEdgeRailMath.kt`、`ReaderStatusBarMath.kt`、`SelectionAnchorMath.kt`）、搜索/TTS/跳转轨迹模型（`BookSearchModels.kt`、`TtsModels.kt`、`ReadingJumpHistory.kt`）与跨端通信契约（`EpubBridgeProtocol.kt`）。
+- **`domain/stats/*`（阅读统计领域）**：
+  - 阅读时长、趋势与目标汇聚模型及纯计算逻辑（`ReadingStatistics.kt`）。
+- **`domain/system/*`（全局系统偏好与基础设施契约）**：
+  - 外观动态取色与明暗主题（`AppearanceSettings.kt`）、云同步服务与数据范围（`CloudSync.kt`、`DataScope.kt`）、开发者选项与日志脱敏（`DeveloperSettings.kt`、`DiagnosticLogSanitizer.kt`）、应用更新通道与版本比对（`UpdateChannel.kt`、`UpdateSettings.kt`、`VersionMath.kt`）。
 
 ### 2.2 数据持久化层 (`data/`)
 
@@ -124,13 +129,14 @@ flowchart TD
 
     DomainRouter -- "图书内容 / 章节 / 大纲 / 进度 / 存储异常" --> D_Book["<b>domain/book/</b><br/>Book, Chapter, Annotation, BookStorageException"]
     DomainRouter -- "书源扩展契约 / 远程作品与章节模型" --> D_Ext["<b>domain/extension/</b><br/>ExtensionContracts, ExtensionModels"]
-    DomainRouter -- "藏书馆 / 书架与分类 / 扫描导入 / 历史" --> D_Library["<b>domain/library/</b><br/>Bookshelf, BookManagementSettings, ReadingHistory"]
+    DomainRouter -- "藏书馆 / 书架与分类 / 扫描导入 / 历史" --> D_Library["<b>domain/library/</b><br/>Bookshelf, CategoryAutoRule, CloudTransfer, ReadingHistory"]
+    DomainRouter -- "阅读统计与趋势汇聚" --> D_Stats["<b>domain/stats/</b><br/>ReadingStatistics"]
     DomainRouter -- "阅读引擎专属 (输入配置 / 算子 / 协议)" --> ReaderRouter{"阅读器内部职责细分？"}
-    ReaderRouter -- "排版配置" --> D_ReaderCore["<b>domain/reader/</b><br/>ReadingSettings"]
-    ReaderRouter -- "无状态物理几何 / 数学换算算子" --> D_Math["<b>domain/reader/</b><br/>ReaderSeekMath, ReaderGestureMath, ReaderPathMath, ReaderDockMath"]
+    ReaderRouter -- "排版配置 / 搜索 / TTS / 跳转栈" --> D_ReaderCore["<b>domain/reader/</b><br/>ReadingSettings, BookSearchModels, TtsModels, ReadingJumpHistory"]
+    ReaderRouter -- "无状态物理几何 / 翻页 / 数学换算算子" --> D_Math["<b>domain/reader/</b><br/>ReaderSeekMath, ReaderGestureMath, PageTurnMath, ReaderPathMath"]
     ReaderRouter -- "Native 与 WebView 跨端 IPC 通信契约" --> D_Protocol["<b>domain/reader/</b><br/>EpubBridgeProtocol"]
 
-    DomainRouter -- "应用全局外观 / 用户档案 / 云端服务配置" --> D_System["<b>domain/system/</b><br/>AppearanceSettings, CloudSync"]
+    DomainRouter -- "应用全局外观 / 云配置 / 更新 / 诊断" --> D_System["<b>domain/system/</b><br/>AppearanceSettings, CloudSync, UpdateSettings, DiagnosticLogSanitizer"]
 
     %% 平台依赖分支 -> data 或 ui
     IsPureKotlin -- "是 (依赖平台能力)" --> PlatformRouter{"是否涉及磁盘 I/O、数据库、<br/>文件流或云端同步？"}
@@ -138,14 +144,14 @@ flowchart TD
     PlatformRouter -- "是 (持久化 / 解析 / 供给)" --> DataRouter{"数据流向与职责？"}
     DataRouter -- "Room 数据库表与 DAO" --> D_Db["<b>data/db/</b><br/>Entity, Dao, AppDatabase"]
     DataRouter -- "DataStore 响应式偏好" --> D_Store["<b>data/preferences/</b><br/>*SettingsStore, CryptoEngine"]
-    DataRouter -- "文件解码与 DOM 清洗管道" --> D_Parser["<b>data/parser/</b><br/>TxtParser, EpubParser, MobiParser, EpubChapterPipeline"]
+    DataRouter -- "文件解码、会话池与 DOM 清洗管道" --> D_Parser["<b>data/parser/</b><br/>BookSessionPool, TxtParser, TxtChapterSplitter, EpubParser, MobiParser"]
     DataRouter -- "业务聚合与 StateFlow 供给" --> D_Repo["<b>data/repository/</b><br/>BookRepository, BookLibraryService"]
     DataRouter -- "云端同步与传输" --> D_Remote["<b>data/remote/</b><br/>Google Drive / OneDrive / WebDAV / S3"]
     DataRouter -- "QuickJS 扩展运行时与热更下载" --> D_ExtData["<b>data/extension/</b><br/>ExtensionJsRuntime, ExtensionHttpBridge, ExtensionRepositoryManager"]
 
     PlatformRouter -- "否 (界面呈现 / 交互动效)" --> UiRouter{"视图呈现形态与层级？"}
     UiRouter -- "全屏业务界面与 ViewModel" --> U_Screen["<b>ui/library/ · ui/reader/ · ui/settings/</b><br/>Screens, ViewModels"]
-    UiRouter -- "排版画板光栅化与 WebView 宿主" --> U_Canvas["<b>ui/reader/engine/</b><br/>ReaderCanvas, ReaderWebCanvas, BookAssetProvider"]
+    UiRouter -- "排版画板、GPU 翻页与 WebView 宿主" --> U_Canvas["<b>ui/reader/engine/</b><br/>ReaderCanvas, ReaderWebCanvas, NativePageTurnController, BookAssetProvider"]
     UiRouter -- "通用原子 / 分子级基础组件" --> U_Comp["<b>:core:designsystem · ui/designsystem/kit/</b><br/>AperireSegmentedList, ButtonGroup, FloatingDock<br/>（业务耦合组件留于 :app · ui/components/）"]
     UiRouter -- "类型安全导航路由拓扑" --> U_Nav["<b>:app · ui/navigation/</b><br/>Navigation, Routes"]
     UiRouter -- "动态色彩引擎与物理动效" --> U_Theme["<b>:core:designsystem · ui/designsystem/theme/</b><br/>DynamicColorEngine, MotionTokens"]
@@ -167,6 +173,6 @@ flowchart TD
 | `core/domain/.../domain/reader/ReaderGestureMath.kt` | `core/domain/src/test/.../domain/reader/ReaderGestureMathTest.kt` |
 | `core/domain/.../domain/reader/EpubBridgeProtocol.kt` | `core/domain/src/test/.../domain/reader/EpubBridgeProtocolTest.kt` |
 | `core/data/.../data/parser/epub/EpubChapterPipeline.kt` | `core/data/src/test/.../data/parser/epub/EpubChapterPipelineTest.kt` |
-| `core/data/.../data/parser/txt/TxtParser.kt` | `core/data/src/test/.../data/parser/txt/TxtParserTest.kt` |
+| `core/data/.../data/parser/TxtParser.kt` | `core/data/src/test/.../data/parser/TxtParserTest.kt` |
 | `core/designsystem/.../ui/designsystem/kit/ButtonGroup.kt` | `core/designsystem/src/test/.../ui/designsystem/kit/ButtonGroupTest.kt` |
 | `app/.../ui/reader/ReaderViewModel.kt` | `app/src/test/.../ui/reader/ReaderViewModelTest.kt` |

@@ -1,6 +1,6 @@
 # 外部扩展引擎与发现架构 (Extension Engine)
 
-[← 返回架构总览](overview.md)
+[← 返回架构总览](overview.md) · [外部扩展开发指南 →](../guides/extension-development.md)
 
 本文档遵循信息金字塔编排规范，阐述 **Aperire** 中立扩展引擎（`extensions/sdk/`、`domain/extension/`、`data/extension/` 与 `ui/discover/`）的外部多仓库管理、QuickJS 沙箱安全边界、域名权限确认、加密会话管理及离线 EPUB3 缓存架构。
 

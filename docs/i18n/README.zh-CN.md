@@ -214,6 +214,7 @@ Aperire/
 │   └── detekt/                     # Detekt 与 Compose 静态分析规则与基线
 ├── docs/
 │   ├── architecture/               # 系统与子系统架构设计文档
+│   ├── guides/                     # 外部扩展开发与实操指南
 │   ├── i18n/                       # 多语言 README（简体中文 / 日文）
 │   └── personal-drive-build.md     # 个人 Google Drive OAuth 构建指南
 ├── extensions/
@@ -238,7 +239,8 @@ Aperire/
 
 完整的架构设计文档、技术规范与贡献指南均收录于 [文档入口](../README.md)：
 
-- **架构文档**：[系统概览](../architecture/overview.md) · [目录结构](../architecture/directory-structure.md) · [Web 阅读引擎](../architecture/web-reader-engine.md) · [扩展引擎](../architecture/extensions.md) · [TXT 解析管线](../architecture/txt-pipeline.md) · [数据持久化](../architecture/data-persistence.md) · [云端同步](../architecture/cloud-sync.md)
+- **架构文档**：[系统概览](../architecture/overview.md) · [目录结构](../architecture/directory-structure.md) · [多格式解析与入库管线](../architecture/book-ingestion-and-parsers.md) · [TXT 解析管线](../architecture/txt-pipeline.md) · [Web 阅读引擎](../architecture/web-reader-engine.md) · [扩展引擎](../architecture/extensions.md) · [数据持久化](../architecture/data-persistence.md) · [云端同步](../architecture/cloud-sync.md) · [设计系统](../architecture/design-system.md)
+- **开发指南**：[外部扩展开发指南](../guides/extension-development.md) · [个人 Google Drive 构建指南](../personal-drive-build.md)
 
 另请参阅 [`CONTRIBUTING.md`](../../.github/CONTRIBUTING.md) 了解贡献规范，以及 [`AGENTS.md`](../../AGENTS.md) 了解 AI 编程助手架构不变量与开发约定。
 

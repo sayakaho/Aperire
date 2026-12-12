@@ -1,94 +1,124 @@
 # TXT 纯文本数据流与 HTML 管道 (TXT Pipeline)
 
-[← 返回架构总览](overview.md)
+[← 返回架构总览](overview.md) · [格式解析与导入管线总览 →](book-ingestion-and-parsers.md)
 
-本文档遵循信息金字塔编排规范，详细阐述 Aperire 的 **TXT 纯文本数据流处理、分章索引构建与终端 HTML 供给管道**。在统一阅读器架构下，TXT 与 EPUB 统一收敛至统一 Web Reader 引擎，TXT 管道专注于 **“高精编码探测、零内存暴涨流式分章、O(1) 字节寻址切片与终端规范 HTML 直出”**。
+本文档遵循信息金字塔编排规范，详细阐述 Aperire 的 **TXT 纯文本编码探测、双层评分分章引擎、统一会话池与 $O(1)$ 字节寻址切片管道**。在统一阅读器架构下，TXT 与 EPUB / MOBI / AZW3 / 外部扩展在线连载统一收敛至 Web Reader 渲染微内核，TXT 管道专注于 **“低内存流式分章、超长章安全切块、SAF/沙盒统一无锁寻址与终端规范 HTML 直出”**。
 
 ---
 
-## 1. 系统边界与数据流拓扑图
+## 1. 系统边界与数据流拓扑图 (L1)
 
-本地 TXT 文件从导入、分章到转换为统一 Web Reader 可消费的规范章节流，整体经历以下管道：
+本地 TXT 文件（应用沙盒副本或 SAF `content://` 原位引用）从导入分章到运行时章节供给，经历以下端到端管道：
 
 ```mermaid
 flowchart TD
-    DiskFile["本地 TXT 文件<br/>(SAF / 应用沙盒存储)"]
-    ByteReader["ByteLineReader<br/>(智能编码嗅探 BOM / UTF-8 / GB18030)"]
-    Splitter["TxtParser.extractChaptersWithCount<br/>(正则匹配章节标题 · 记录 ByteOffset)"]
-    RoomDB["Room 数据库 (ChapterEntity)<br/>(startByteOffset / byteLength / resourcePath)"]
-    AssetProvider["BookAssetProvider<br/>(虚拟网络请求拦截 https://reader.aperire.local/)"]
-    HtmlPipeline["TxtParser.loadChapterHtml<br/>(FileChannel 零拷贝局部读取 · parseContentToHtml)"]
-    WebEngine["Web Reader 渲染微内核<br/>(单章原子舞台 · CSS 分栏与垂直滚动)"]
+    DiskFile["本地 TXT 文件<br/>(应用沙盒 / SAF content://)"]
+    ByteReader["ByteLineReader & detectCharset<br/>(BOM / 8KB UTF-8 严检 / GB18030 回退)"]
+    Splitter["TxtChapterSplitter<br/>(Primary + Tier2 评分 · 目录块过滤 · 64KB 超长章切分)"]
+    RoomDB["Room 数据库 (chapters)<br/>(startByteOffset / byteLength / resourcePath)"]
+    SessionPool["BookSessionPool & BookSession<br/>(BookReadChannel 复用 · 4MB 字节预算 LRU)"]
+    AssetProvider["BookAssetProvider<br/>(虚拟域 https://reader.aperire.local/ 拦截)"]
+    HtmlPipeline["TxtParser.loadChapterBundle<br/>(FileChannel 局部切片 · parseContentToHtml)"]
+    WebEngine["Web Reader 渲染微内核<br/>(常驻 App Shell · ChapterBundlePayload)"]
 
-    DiskFile --> ByteReader
-    ByteReader --> Splitter
+    DiskFile --> ByteReader --> Splitter
     Splitter -->|"持久化章节索引"| RoomDB
-    WebEngine -->|"请求 chapter_X.html"| AssetProvider
-    AssetProvider -->|"查询章节偏移量"| RoomDB
-    AssetProvider -->|"指定偏移读取与包装"| HtmlPipeline
-    HtmlPipeline -->|"供给标准 HTML 文档流"| AssetProvider
+    WebEngine -->|"请求 chapter_X.html (bundle)"| AssetProvider
+    AssetProvider -->|"查询字节偏移"| RoomDB
+    AssetProvider -->|"复用会话与通道"| SessionPool
+    SessionPool -->|"未命中时局部读取与包装"| HtmlPipeline
+    HtmlPipeline -->|"CachedChapterBundle"| SessionPool
+    SessionPool -->|"ChapterBundlePayload JSON"| AssetProvider
     AssetProvider -->|"200 OK 响应"| WebEngine
 ```
 
 ---
 
-## 2. 内部处理模块架构图
+## 2. 内部处理模块架构图 (L2)
 
-TXT 数据管道源码由以下核心算法与服务组成：
+TXT 数据管道源码收敛于 [`core/data/.../data/parser/`](../../core/data/src/main/java/com/dollchestra/aperire/data/parser/)，核心由三大阶段协作：
 
 ```mermaid
 flowchart TB
-    subgraph IngestionStage ["1. 文件导入与索引构建期 (Ingestion & Indexing)"]
-        CharsetDetector["detectCharset<br/>(BOM 匹配 / 采样贪婪探测)"]
-        TitleMatcher["matchChapterTitle<br/>(中英文章节正则匹配矩阵)"]
-        WordCount["WordCounter.countWords<br/>(密集词素统计)"]
+    subgraph IngestionStage ["1. 导入与索引构建期 (TxtParser & TxtChapterSplitter)"]
+        CharsetDetector["detectCharset<br/>(BOM 匹配 / 8KB UTF-8 严格解码 / GB18030)"]
+        PrimaryTier["Primary 规则匹配<br/>(中文章回 / 英文 Chapter / 序言番外)"]
+        Tier2Scorer["Tier2 候选统计评分<br/>(数字/中文序号 · 间隔中位数 · 覆盖率打分)"]
+        TocFilter["TOC 连续目录块过滤<br/>(>=5 行且字节间隔 <=160B 自动跳过)"]
+        Checkpoints["BoundaryCheckpoints<br/>(4KB 段落锚点 · 超 64KB 章节切块 · 40KB 回退分块)"]
+        WordCount["WordCounter.countWords<br/>(全书与单章密集词素统计)"]
     end
 
-    subgraph ChannelServingStage ["2. 运行时章节截取与 HTML 包装 (Runtime Serving)"]
-        FileChannel["FileChannel<br/>(系统调用级无锁并发读取)"]
-        HtmlEscape["escapeHtml<br/>(XSS 字符转义)"]
+    subgraph RuntimeStage ["2. 运行时通道与终端结构生成 (BookSession & TxtParser)"]
+        ReadChannel["BookReadChannel / FileChannel<br/>(兼容沙盒与 SAF · 无锁位置读取)"]
+        HtmlEscape["appendEscapedHtml<br/>(XSS 字符转义)"]
         SectionWrapper["parseContentToHtml<br/>(包装为 <section class='mr-chapter'>)"]
-        DocWrapper["wrapHtmlDocument<br/>(主帧完整 HTML 骨架包装)"]
+        BundleEncoder["loadChapterBundle / ChapterBundlePayload<br/>(直出统一章节载荷 JSON)"]
+        ScriptConv["ChineseScriptConverter<br/>(可选实时简繁转换)"]
     end
 
-    subgraph CacheAndDelivery ["3. 缓存与拦截供给 (Caching & Delivery)"]
-        ChapterCache["txtChapterCache (LruCache<Int, String>)<br/>(容量 64 的分章 HTML 缓存)"]
+    subgraph CacheAndDelivery ["3. 会话池缓存与辅助能力 (BookSessionPool & BookAssetProvider)"]
+        ByteLru["txtChapterCache<br/>(按字节计费 LruCache · 默认 4MB)"]
         SnippetLoader["loadChapterSnippet<br/>(首部 4KB 局部采样 O(1) 摘要提取)"]
-        AssetInterceptor["BookAssetProvider.provideAsset<br/>(主子帧分流直出)"]
+        SearchBlock["searchChapter / extractChapterBlocks<br/>(全文检索与 TTS 段落切片)"]
+        AssetInterceptor["BookAssetProvider<br/>(窗口预载 · 虚拟域供给)"]
     end
 
-    CharsetDetector --> TitleMatcher --> WordCount
-    FileChannel --> HtmlEscape --> SectionWrapper --> DocWrapper
-    SectionWrapper --> ChapterCache --> AssetInterceptor
-    FileChannel --> SnippetLoader
+    CharsetDetector --> PrimaryTier --> TocFilter --> Checkpoints --> WordCount
+    PrimaryTier -.->|"无 Primary 命中时"| Tier2Scorer --> TocFilter
+    ReadChannel --> HtmlEscape --> SectionWrapper --> BundleEncoder --> ScriptConv
+    BundleEncoder --> ByteLru --> AssetInterceptor
+    ReadChannel --> SnippetLoader
+    ReadChannel --> SearchBlock
 ```
 
 ---
 
-## 3. 核心机制深潜
+## 3. 核心机制深潜 (L4)
 
-### 3.1 编码嗅探与流式分章
-1. **智能编码嗅探 (`detectCharset`)**：
-   - 优先检查 UTF-8 / UTF-16LE / UTF-16BE 的 BOM 签名；
-   - 无 BOM 时，利用前 16KB 字节执行严格 UTF-8 解码验证；若探测到乱码或非法字节序列，自动回退至兼容中文最全的 `GB18030`。
-2. **零内存暴涨行读取 (`ByteLineReader`)**：
-   - 自研缓冲区行读取器，直接在字节数组上扫描 `\n`，自动处理 CRLF 跨块边界与 UTF-16 宽字符低位截断；
-   - 边读边匹配章节正则，实时累加字节偏移（`startByteOffset`）与字节长度（`byteLength`），整个分章过程仅占用几 KB 内存，即便处理数百兆巨型文本也绝不发生 OOM。
+### 3.1 编码嗅探与零内存暴涨流式扫描
+1. **编码嗅探 (`TxtParser.detectCharset`)**：
+   - 优先识别 UTF-8 / UTF-16LE / UTF-16BE BOM；
+   - 无 BOM 时采样前 **`8192` 字节 (`CHARSET_SAMPLE_SIZE`)** 执行严格 UTF-8 解码（`CodingErrorAction.REPORT`）；检测到非法序列自动回退至兼容中文最全的 `GB18030`。
+2. **流式字节行读取 (`ByteLineReader`)**：
+   - 使用 `64KB` (`LINE_READER_BUFFER_SIZE`) 滑动缓冲区直接在原始字节上扫描 `\n`，妥善处理 CRLF 跨块边界与 UTF-16 宽字符低位对齐；
+   - 全程仅保存候选标题与稀疏段落检查点，不将整书正文载入堆内存，数百 MB 超大 TXT 亦不会 OOM。
 
-### 3.2 虚拟资源路径与 $O(1)$ 局部切片
-1. **确定性虚拟路径**：
-   - 分章时为每个章节赋唯一资源路径：`resourcePath = "chapter_${chIndex}.html"`；
-   - 映射至 Web Reader 虚拟请求 URL：`https://reader.aperire.local/books/${uuid}/chapter_${index}.html`。
-2. **多线程并发无锁读取**：
-   - 宿主 `BookAssetProvider` 持有单一 `FileChannel` 句柄；
-   - 利用 `FileChannel.read(ByteBuffer dst, long position)` 系统调用本身的线程安全特性，Chromium 并发的预取 IO 请求无需加互斥锁，零竞态无开销。
-3. **极速摘要提取 (`loadChapterSnippet`)**：
-   - 书签与历史记录仅需提取章节前几十个字作为摘要；
-   - 直接从 `startByteOffset` 处读取至多 4096 字节并截取首段非空文本，耗时 $< 0.1\text{ms}$，彻底杜绝全文加载。
+### 3.2 双层分章引擎与超长章保护 ([`TxtChapterSplitter.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/parser/TxtChapterSplitter.kt))
+1. **两级标题识别**：
+   - **Primary 级**：匹配中文章节（`第X章/节/回/卷/折/篇/集/幕/部/话/讲`，支持装饰前缀与正文误匹配粒子过滤）、英文章节（`Chapter/Part/Book/Section/Act/Episode/Volume/Prologue/Epilogue`）以及特例节（`楔子/序章/前言/引子/尾声/终章/后记/番外/外传/完本感言/大结局`）。
+   - **Tier2 统计回退级**：当 Primary 未覆盖全文时，对数字分隔（`1. 标题`）、裸数字行、括号数字、中文数字序号等候选族进行统计打分（校验最少候选数 `>= 3`、间隔中位数 `>= 600B`、全文覆盖率 `>= 45%` 与综合得分 `>= 55.0`），避免把正文里的编号列表误判为章节。
+2. **连续目录块过滤 (TOC Block Suppression)**：
+   - 某些网络 TXT 开头内嵌整段“目录列表”；当检测到连续 `>= 5` 个候选行且相邻间距 `<= 160B` 时，自动识别为内嵌目录块并过滤，避免产生大量空白假章节。
+3. **超长章切块与无章节回退 (`BoundaryCheckpoints`)**：
+   - 扫描期间每 `4KB` (`CHECKPOINT_INTERVAL_BYTES`) 记录一次自然段落边界偏移与累计字数；
+   - 单章超过 **`64KB` (`MAX_CHAPTER_BYTES`)** 时，利用二分查找在最近段落边界切分为子分片，防止超长单章拖垮 WebView 排版与显存；
+   - 若全文未命中任何有效章节标题，自动按 **`~40KB` (`TARGET_FALLBACK_CHUNK_BYTES`)** 的目标块长在段落边界切分。
 
-### 3.3 规范终端 HTML5 包装与样式解耦
-- `parseContentToHtml` 将纯文本段落直接转换为符合统一 Web Reader 舞台规范的终端 DOM 结构：
-  - 外层统一包裹 `<section class="mr-chapter" id="chapter-$index" data-chapter-index="$index">`；
-  - 章节标题包裹为 `<h2>${escapeHtml(title)}</h2>`；
-  - 正文每行去除首尾空格后包裹为 `<p>${escapeHtml(line)}</p>`；
-  - 坚决不硬编码全角空格 `　　`，正文段首缩进交由 Web Reader CSS `--reader-indent: 2em;` 全权动态接管。
+### 3.3 统一会话池、$O(1)$ 字节寻址与多通道支持
+1. **确定性虚拟资源路径**：
+   - 分章为每章分配确定性相对路径 `resourcePath = "chapter_${index}.html"`，由 `BookAssetProvider` 映射至虚拟域 `https://reader.aperire.local/books/${bookUuid}/...`。
+2. **SAF 与沙盒统一通道 ([`BookSessionPool.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/parser/BookSessionPool.kt))**：
+   - 通过 `BookStorageHelper.openReadChannel(context, book.fileUri)` 统一封装本地沙盒文件与 SAF `content://` 描述符（`BookReadChannel`）；
+   - `BookSession` 托管延迟打开的 `FileChannel` 与 `txtChapterCache`（按字节计费 `4MB` LRU，避免超大章节撑爆固定条数缓存）；支持引用计数复用与 `onTrimMemory` 压力分级回收。
+   - 利用 `FileChannel.read(ByteBuffer, long position)` 的位置读取无锁并发特性，Chromium 并发章节预取无需加互斥锁；单次读取上限由 `MAX_CHAPTER_READ_BYTES = 16MB` 兜底防护。
+3. **快速摘要、全文搜索与 TTS 段落提取**：
+   - `loadChapterSnippet` 直接从 `startByteOffset` 局部读取至多 `4096B` 提取摘要，耗时 $< 0.1\text{ms}$；
+   - `searchChapter` 与 `extractChapterBlocks` 直接复用同一字节切片通道，分别支撑书内全文搜索与系统 TTS 朗读分块。
+
+### 3.4 规范终端 HTML5 包装与样式解耦
+- `TxtParser.parseContentToHtml` 将纯文本直接转换为符合 Web Reader 舞台契约的终端结构，再包装为 `ChapterBundlePayload` JSON：
+  - 外层包裹 `<section class="mr-chapter" id="chapter-$index" data-chapter-index="$index">`；
+  - 首行标题转义为 `<h2>`（与预期章节标题比对去重），正文非空行去除首尾空白后转义为 `<p>`；
+  - 不注入全角空格 `　　` 或内联像素样式，段首缩进与空白行策略由 Web Reader CSS（`--reader-indent`）与排版配置统一接管。
+
+---
+
+## 4. 源码映射
+
+| 模块 | 源码文件 | 职责 |
+| :--- | :--- | :--- |
+| **TXT 解析与切片** | [`TxtParser.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/parser/TxtParser.kt) | 编码探测、`ByteLineReader`、局部字节读取、终端 HTML / `ChapterBundlePayload` 封装、摘要与搜索 |
+| **双层分章引擎** | [`TxtChapterSplitter.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/parser/TxtChapterSplitter.kt) | Primary/Tier2 标题分级评分、目录块过滤、`BoundaryCheckpoints` 超长章与无章切块 |
+| **统一会话池** | [`BookSessionPool.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/parser/BookSessionPool.kt) | 跨页面复用 `BookReadChannel` / `BookArchive`、`4MB` 字节预算 TXT LRU 缓存与内存回收 |
+| **虚拟域资产网关** | [`BookAssetProvider.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/BookAssetProvider.kt) | 虚拟域名拦截、相邻章节窗口预载、实时简繁转换与 WebView 资源响应供给 |

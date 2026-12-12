@@ -73,11 +73,21 @@ Aperire_Backup_yyyyMMdd_HHmmss.aperire
 
 ---
 
-## 4. 核心代码映射
+## 4. 云端书库扫描与传输队列 (`data/remote/transfer/`)
 
-| 组件 | 源码文件 |
-| :--- | :--- |
-| **统一快照模型** | [`SyncMetadata.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/sync/SyncMetadata.kt) |
-| **`.aperire` 归档编解码** | [`AperireArchiveIO.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/sync/AperireArchiveIO.kt) |
-| **快照构建与收敛引擎** | [`SyncCoordinator.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/sync/SyncCoordinator.kt) |
-| **统一本地备份与云同步门面** | [`CloudSyncRepository.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/sync/CloudSyncRepository.kt) |
+除元数据热同步外，Aperire 通过独立的云端传输子系统支撑 Google Drive / OneDrive / WebDAV / S3 目录浏览、免下载入架（`addCloudBookToShelf`）与按需拉取导入：
+
+- **子树增量扫描与缓存**：`CloudDirectoryScanner` 按网盘类型分派至 `GoogleDriveSubtreeSync`、`OneDriveSubtreeScanner`、`S3SubtreeScanner` 与 `WebDavClient`，并通过 `CloudScanCacheStore` 缓存扫描快照；
+- **持久化传输队列与前台服务**：`CloudTransferManager` 联合 `CloudTransferQueueStore` 与 `CloudTransferForegroundService` 调度并发下载与导入入库；书架在架状态统一由 Room `book_fingerprints` / `book_sources` 真相源推导，而不依赖历史传输完成队列。
+
+---
+
+## 5. 核心代码映射
+
+| 组件 | 源码文件 | 职责 |
+| :--- | :--- | :--- |
+| **统一快照模型** | [`SyncMetadata.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/sync/SyncMetadata.kt) | 统一 `SnapshotPayload`、`SnapshotPortableSource` 与版本化序列化契约 |
+| **`.aperire` 归档编解码** | [`AperireArchiveIO.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/sync/AperireArchiveIO.kt) | ZIP 打包/解包、`manifest.json` 预检与 `covers/*.webp` 归档读写 |
+| **快照构建与收敛引擎** | [`SyncCoordinator.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/sync/SyncCoordinator.kt)<br/>[`SnapshotMergeEngine.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/sync/SnapshotMergeEngine.kt) | Room 快照采集、双键身份对齐、墓碑与双轨进度冲突收敛算法 |
+| **云同步门面与自动调度** | [`CloudSyncRepository.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/sync/CloudSyncRepository.kt)<br/>[`CloudAutoSyncManager.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/sync/CloudAutoSyncManager.kt) · [`CloudSyncWorker.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/sync/CloudSyncWorker.kt) | 本地冷备/云端热同步门面、封面差量同步与 WorkManager 定时调度 |
+| **云端扫描与传输队列** | [`CloudTransferManager.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/transfer/CloudTransferManager.kt)<br/>[`CloudDirectoryScanner.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/transfer/CloudDirectoryScanner.kt) · [`CloudScanCacheStore.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/transfer/CloudScanCacheStore.kt) · [`CloudTransferQueueStore.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/transfer/CloudTransferQueueStore.kt) | 多网盘子树扫描缓存、持久化下载传输队列与入库衔接 |

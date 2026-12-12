@@ -10,12 +10,14 @@
 
 | 模块序号 | 模块名称 | 专项架构文档 | 核心职责与关键抽象 | 涉及核心路径 |
 | :---: | :--- | :--- | :--- | :--- |
-| **00** | **物理代码架构** | [directory-structure.md](directory-structure.md) | 多模块物理目录拓扑、包级设计不变式、选址决策树与测试镜像规范 | `app/`, `core/{domain,data,designsystem}/`<br/>`web-reader/` |
-| **01** | **TXT 数据流与 HTML 管道** | [txt-pipeline.md](txt-pipeline.md) | TXT 字符集嗅探、流式分章、O(1) 字节寻址与终端 HTML5 包装 | `core/data/.../parser/txt/`<br/>`core/domain/.../book/` |
-| **02** | **统一 Web 阅读引擎** | [web-reader-engine.md](web-reader-engine.md) | 跨端 WebView 渲染微内核、单章原子舞台、双层缓存、终端结构契约与全双工手势阻尼 | `web-reader/src/`<br/>`app/.../ui/reader/` |
-| **03** | **数据持久化与存储** | [data-persistence.md](data-persistence.md) | SAF 沙箱隔离存储、Room 响应式数据库 (伴生表/双轨进度/全量 ER)、DataStore 与硬件加密 | `core/data/.../repository/`<br/>`core/data/.../db/`, `parser/` |
-| **04** | **多设备云同步网络** | [cloud-sync.md](cloud-sync.md) | 弱网多端最终一致性、时钟漂移保护 LWW、双轨进度收敛与 Google Drive / OneDrive / WebDAV / S3 协同 | `core/data/.../remote/`<br/>`core/domain/.../system/` |
-| **05** | **官方扩展与发现引擎** | [extensions.md](extensions.md) | TypeScript 扩展 SDK、QuickJS 沙箱运行时、域名白名单、加密 Cookie 登录、EPUB3 离线缓存与 CDN 热更新 | `extensions/`<br/>`core/data/.../extension/`, `app/.../ui/discover/` |
+| **00** | **物理代码架构** | [directory-structure.md](directory-structure.md) | 多模块物理目录拓扑、包级设计不变式、选址决策树与测试镜像规范 | `app/`, `core/{domain,data,designsystem}/`<br/>`web-reader/`, `extensions/` |
+| **01** | **格式解析与导入管线** | [book-ingestion-and-parsers.md](book-ingestion-and-parsers.md) | EPUB / MOBI / AZW3 / TXT 解码、统一 `BookSessionPool`、本地/云端扫描与并发入库管线 | `core/data/.../parser/`, `storage/`<br/>`core/data/.../repository/BookLibraryService.kt` |
+| **02** | **TXT 数据流与 HTML 管道** | [txt-pipeline.md](txt-pipeline.md) | TXT 字符集嗅探、`TxtChapterSplitter` 双层分章、超长章切块、$O(1)$ 字节寻址与终端 HTML 包装 | `core/data/.../parser/TxtParser.kt`<br/>`core/data/.../parser/TxtChapterSplitter.kt` |
+| **03** | **统一 Web 阅读引擎** | [web-reader-engine.md](web-reader-engine.md) | 常驻 App Shell、Native GPU 翻页、单章舞台、有界缓存、终端结构契约与全双工手势阻尼 | `web-reader/src/`<br/>`app/.../ui/reader/` |
+| **04** | **数据持久化与存储** | [data-persistence.md](data-persistence.md) | SAF 沙箱隔离存储、Room v3 14 表响应式数据库、内容寻址封面库、DataStore 与硬件加密 | `core/data/.../repository/`<br/>`core/data/.../db/`, `storage/` |
+| **05** | **多设备云同步与传输** | [cloud-sync.md](cloud-sync.md) | `.aperire` 冷备、多端最终一致性、时钟漂移保护 LWW、Google Drive / OneDrive / WebDAV / S3 同步与传输队列 | `core/data/.../remote/`<br/>`core/domain/.../system/` |
+| **06** | **外部扩展与发现引擎** | [extensions.md](extensions.md) | 中立 TypeScript SDK、用户自添外部 HTTPS 仓库、QuickJS 沙箱、域名白名单、加密 Cookie 与 EPUB3 离线缓存（[开发者指南 →](../guides/extension-development.md)） | `extensions/sdk/`<br/>`core/data/.../extension/`, `app/.../ui/discover/` |
+| **07** | **MD3E 设计系统与动效** | [design-system.md](design-system.md) | 动态取色与 Pure Dark OLED 色阶、`ThemeReveal`、`MotionTokens`、`AperireIcons` 生成流与原子 Kit 契约 | `core/designsystem/`<br/>`scripts/icons.ts` |
 
 ---
 
@@ -96,36 +98,44 @@ flowchart TD
         NavGraph --> ViewModels
     end
 
-    subgraph Domain ["Domain Layer (domain)"]
+    subgraph DesignSystem ["Design System (:core:designsystem)"]
         direction TB
-        Models["Core Models<br/>(Book / Settings)"]
-        Math["Math Operators<br/>(SeekMath / TapZoneMath)"]
-        Protocol["Bridge Protocol<br/>(EpubBridgeProtocol)"]
+        Theme["AperireTheme / Color / MotionTokens"]
+        Kit["MD3E Kit & AperireIcons"]
     end
 
-    subgraph Data ["Data Layer (data)"]
+    subgraph Domain ["Domain Layer (:core:domain)"]
         direction TB
-        Repo["BookRepository (SSOT)"]
-        DB["Room Database"]
-        Store["DataStore Preferences"]
-        Parser["Parser Pipeline<br/>(Txt / Epub / Mobi)"]
+        Models["Core Models<br/>(Book / Library / Stats / System)"]
+        Math["Math Operators<br/>(Seek / Gesture / PageTurn)"]
+        Protocol["Bridge & Extension Contracts"]
+    end
+
+    subgraph Data ["Data Layer (:core:data)"]
+        direction TB
+        Repo["Repositories & BookLibraryService"]
+        DB["Room v3 Database & DataStore"]
+        Parser["Parser Pipeline & BookSessionPool<br/>(EPUB / MOBI / AZW3 / TXT)"]
+        RemoteExt["Cloud Sync/Transfer · QuickJS Extensions · TTS"]
 
         Repo --> DB
-        Repo --> Store
         Repo --> Parser
+        Repo --> RemoteExt
     end
 
     subgraph WebReader ["Web Reader (TypeScript)"]
-        TSBridge["TS Bridge (protocol.ts)"]
-        Stage["Stage Orchestrator"]
+        TSBridge["TS Bridge (bridge.ts / index.ts)"]
+        Stage["StageManager & Bounded ChapterCache"]
         TSBridge --> Stage
     end
 
+    Presentation -->|"UI Primitives & Theme"| DesignSystem
     Presentation -->|"Models & Math"| Domain
     Presentation -->|"Observes StateFlow"| Data
+    DesignSystem -->|"Appearance Models"| Domain
     Data -->|"Implements Contracts"| Domain
 
-    ReaderUI -.->|"Web Bridge & Virtual Domain"| TSBridge
+    ReaderUI -.->|"App Shell Bridge & Virtual Domain"| TSBridge
 ```
 
 ### 1.3 运行时时序流图

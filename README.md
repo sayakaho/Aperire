@@ -214,6 +214,7 @@ Aperire/
 │   └── detekt/                     # Detekt & Compose static analysis rules & baseline
 ├── docs/
 │   ├── architecture/               # System & subsystem architecture specifications
+│   ├── guides/                     # External extension development & contributor guides
 │   ├── i18n/                       # Localized READMEs (zh-CN / ja)
 │   └── personal-drive-build.md     # Personal Google Drive OAuth build guide
 ├── extensions/
@@ -238,7 +239,8 @@ Aperire/
 
 Comprehensive architectural documentation, technical specifications, and contributor guides are cataloged in the [Documentation Portal](docs/README.md):
 
-- **Architecture**: [System Overview](docs/architecture/overview.md) · [Directory Structure](docs/architecture/directory-structure.md) · [Web Reader Engine](docs/architecture/web-reader-engine.md) · [Extension Engine](docs/architecture/extensions.md) · [TXT Pipeline](docs/architecture/txt-pipeline.md) · [Data Persistence](docs/architecture/data-persistence.md) · [Cloud Sync](docs/architecture/cloud-sync.md)
+- **Architecture**: [System Overview](docs/architecture/overview.md) · [Directory Structure](docs/architecture/directory-structure.md) · [Book Ingestion & Parsers](docs/architecture/book-ingestion-and-parsers.md) · [TXT Pipeline](docs/architecture/txt-pipeline.md) · [Web Reader Engine](docs/architecture/web-reader-engine.md) · [Extension Engine](docs/architecture/extensions.md) · [Data Persistence](docs/architecture/data-persistence.md) · [Cloud Sync](docs/architecture/cloud-sync.md) · [Design System](docs/architecture/design-system.md)
+- **Guides**: [Extension Development](docs/guides/extension-development.md) · [Personal Google Drive Build](docs/personal-drive-build.md)
 
 See [`CONTRIBUTING.md`](.github/CONTRIBUTING.md) for contribution guidelines and [`AGENTS.md`](AGENTS.md) for coding agent rules and invariants.
 
