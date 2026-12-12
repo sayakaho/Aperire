@@ -4,6 +4,37 @@ All notable changes to **Aperire** are documented in this file. Subsequent relea
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.5](https://github.com/sayakaho/Aperire/compare/v0.1.4...v0.1.5) (2026-12-12)
+
+
+### Features
+
+* **category:** refine auto-rule editor UI, multi-select chips, and compiled matching ([6ff0f85](https://github.com/sayakaho/Aperire/commit/6ff0f85b1969ca8fefbe17ece2e95c77ee629d8b))
+
+
+### Bug Fixes
+
+* **import:** derive bookshelf membership from Room fingerprints instead of completed transfer history ([2eefb38](https://github.com/sayakaho/Aperire/commit/2eefb38a2931536d24a4b38c1f8f51315c7e16fc))
+* **reader:** fix cover page turn clipping, reveal sync, and snapshot lifecycle ([a80675e](https://github.com/sayakaho/Aperire/commit/a80675e6ec7639ea7f2654edad81108aa567314c))
+* **reader:** harden TXT chapter splitting, restore first-paragraph indent, and guard WebView pool reuse ([2c76e30](https://github.com/sayakaho/Aperire/commit/2c76e30543b0091b3bbfd08fa63668031c8a8224))
+
+
+### Performance Improvements
+
+* **import:** optimize end-to-end book scan, transfer queue, and ingestion pipeline ([7404b64](https://github.com/sayakaho/Aperire/commit/7404b643a3fe797ae3b85e1d739a64f244dab6bf))
+* **library:** eliminate idle book card animations and unify cover stage ([6f21b1e](https://github.com/sayakaho/Aperire/commit/6f21b1e161fb89d766c8f024c74c0f4c31a224af))
+* **parser:** optimize EPUB/TXT/MOBI/AZW3 parsing pipeline and unify BookSessionPool ([14827a0](https://github.com/sayakaho/Aperire/commit/14827a0f97b60ef3e0c8ede77f434e509346eb45))
+* **reader:** tighten chapter chunking limits and scope WebView compositing & cache budgets ([f9ee9e3](https://github.com/sayakaho/Aperire/commit/f9ee9e330f3813088c54d5e92d883ff416a9152f))
+
+
+### Refactoring
+
+* **build:** extract :core:data Android library module and isolate Room KSP ([d941d1c](https://github.com/sayakaho/Aperire/commit/d941d1c4db1bf4190c8c53efd4357dd9ae9032a0))
+* **build:** extract :core:designsystem module and share Compose stability config ([34c25c4](https://github.com/sayakaho/Aperire/commit/34c25c469aa5eef31ce116b0abf7b0977f5e7a0a))
+* **build:** extract :core:domain JVM module and multi-module CI foundation ([31af242](https://github.com/sayakaho/Aperire/commit/31af242ea10f7e468caccacac820fb6d3d5aa349))
+* **ci:** consolidate release helpers and Bun setup composite action ([688f2ff](https://github.com/sayakaho/Aperire/commit/688f2ffa5f1ae3761168d195f52b6a69c4b1902d))
+* **reader:** unify side-edge rail and floating capsule appearance ([77e9adf](https://github.com/sayakaho/Aperire/commit/77e9adfc7d1c4d540af624ad45d71bf7486e7d50))
+
 ## [0.1.4](https://github.com/sayakaho/Aperire/compare/v0.1.3...v0.1.4) (2026-12-12)
 
 
