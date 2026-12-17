@@ -4,6 +4,44 @@ All notable changes to **Aperire** are documented in this file. Subsequent relea
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.7](https://github.com/sayakaho/Aperire/compare/v0.1.6...v0.1.7) (2026-12-17)
+
+
+### Features
+
+* **ai:** scaffold :core:ai isolated runtime module and Sherpa-ONNX TTS bridge ([57f5fab](https://github.com/sayakaho/Aperire/commit/57f5faba50bd1a4b613d3bf71757c736316e07ee))
+* **bookshelf:** add full-screen infinite roam view with 2.5D parallax and masthead category switcher ([6aa5e35](https://github.com/sayakaho/Aperire/commit/6aa5e35164309bbef470f1c3258b3e18629a76b4))
+* **history:** add stats book list sheet, trend drill-down and distribution book expansion ([320f732](https://github.com/sayakaho/Aperire/commit/320f732398051b64324c1162b22792d0e8c8ee08))
+* **library:** preserve trailing volume suffix when book card title overflows ([6cf60b3](https://github.com/sayakaho/Aperire/commit/6cf60b351b5a8be1db67ef080e8ea9ae7c4e9f68))
+* **reader:** add dock reorder discovery hint and drag interaction polish ([f3bbfb6](https://github.com/sayakaho/Aperire/commit/f3bbfb6536df5cc3c5ee598776de1ccbbee3e04f))
+* **reader:** overhaul in-reader search with dual-mode sheet, lazy indexing and instant locate ([4df891e](https://github.com/sayakaho/Aperire/commit/4df891e5ed6fd69b11421f1d1da6e75f41e05f95))
+
+
+### Bug Fixes
+
+* **nightly:** auto-heal audit failures (f3bbfb6) ([#27](https://github.com/sayakaho/Aperire/issues/27)) ([567576b](https://github.com/sayakaho/Aperire/commit/567576b25b4c866838fd171097c22a69e0be1704))
+* **reader:** auto-settle idle reading sessions at last activity ([1805443](https://github.com/sayakaho/Aperire/commit/18054430aeff1e067fe3026ee420e866a0cd0972))
+* **reader:** reactivate WebView bridge and defer background recreate on resume ([62bbf7d](https://github.com/sayakaho/Aperire/commit/62bbf7dfad8210b01b049e5a1749dfd9967c8cd7))
+
+
+### Performance Improvements
+
+* **db:** upgrade Room to v4 with remote cascade FKs, composite indexes, and shared flows ([7b84806](https://github.com/sayakaho/Aperire/commit/7b848064d5fd846293c56a8195b2bc6cc262e508))
+* **library:** 重构书架卡片选择叠加层与滑动多选热路径 ([7f5b1f5](https://github.com/sayakaho/Aperire/commit/7f5b1f5413e68c7e2fcd8ff66b53fdee0281daa3))
+* **reader:** optimize in-reader search sheet recomposition, scrolling and scan pipeline ([9a7e370](https://github.com/sayakaho/Aperire/commit/9a7e370d9d20be4b4f15582ed0221a5bdb338190))
+
+
+### Refactoring
+
+* **designsystem:** optimize kit components for phase isolation, correctness and performance ([80a5424](https://github.com/sayakaho/Aperire/commit/80a5424a532fca8062cdb43c61bdb7d96329279d))
+* **designsystem:** overhaul AperireArcGauge draw-phase motion engine ([da106d4](https://github.com/sayakaho/Aperire/commit/da106d436828eca9083f34a439429bff9dc4d7dd))
+* **designsystem:** unify expandable segmented list DSL and expressive vertical motion ([978e97b](https://github.com/sayakaho/Aperire/commit/978e97bd7573f59c39eb9237a62bdd9006717fa0))
+* **designsystem:** unify FAB components into AperireFab kit primitive ([c07385d](https://github.com/sayakaho/Aperire/commit/c07385d5065ac75dc3b4b800c5dfd394c2136cd3))
+* **import:** move folders entry to bottom of import settings sheet ([bc4f64f](https://github.com/sayakaho/Aperire/commit/bc4f64f6414c00222d1e5a7f50908d5d1d1d556d))
+* **import:** replace ButtonGroup tabs with overview sheet and folder drill-down ([5c9a968](https://github.com/sayakaho/Aperire/commit/5c9a968706db550bd01d3f1f8ae8af3b493190b6))
+* **reader:** streamline chapter switching pipeline and pull indicator ([68c0613](https://github.com/sayakaho/Aperire/commit/68c0613fe822880030975226bfd5eb01a60e2a01))
+* **ui:** unify expandable segmented list motion and chevron primitives ([d802c98](https://github.com/sayakaho/Aperire/commit/d802c9813e76b62e9572ecf149c0bf567f15d6b2))
+
 ## [0.1.6](https://github.com/sayakaho/Aperire/compare/v0.1.5...v0.1.6) (2026-12-15)
 
 
