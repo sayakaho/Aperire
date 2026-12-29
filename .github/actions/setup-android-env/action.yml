@@ -72,6 +72,15 @@ runs:
       with:
         tool: cargo-ndk
 
+    - name: Install libclang for Rust bindgen
+      if: inputs.setup-rust == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -qq && sudo apt-get install -y -qq libclang-dev
+        LIB_FILE="$(find /usr/lib -maxdepth 3 \( -name 'libclang.so' -o -name 'libclang.so.*' \) | sort -V | tail -n 1)"
+        test -n "$LIB_FILE"
+        echo "LIBCLANG_PATH=$(dirname "$LIB_FILE")" >> "$GITHUB_ENV"
+
     - name: Cache Cargo dependencies
       if: inputs.setup-rust == 'true'
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2

@@ -6,7 +6,7 @@ updates:
       interval: "monthly"
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 1
     commit-message:
       prefix: "chore"
       prefix-development: "chore"
@@ -25,7 +25,7 @@ updates:
       interval: "monthly"
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 1
     commit-message:
       prefix: "chore"
       prefix-development: "chore"
@@ -33,22 +33,34 @@ updates:
     labels:
       - dependencies
     ignore:
-      # Core Android toolchain and compiler-coupled analyzers are upgraded manually in lockstep.
+      # Toolchain, compiler-coupled analyzers, and UniFFI's JNA bridge are upgraded manually in lockstep.
+      # Version updates only, so security updates remain enabled for these dependencies.
       - dependency-name: "com.android.application"
+        applies-to: "version-updates"
+      - dependency-name: "com.android.library"
+        applies-to: "version-updates"
       - dependency-name: "com.android.tools.build:*"
+        applies-to: "version-updates"
+      - dependency-name: "net.java.dev.jna"
+        applies-to: "version-updates"
+      - dependency-name: "net.java.dev.jna:*"
+        applies-to: "version-updates"
       - dependency-name: "gradle-wrapper"
+        applies-to: "version-updates"
       - dependency-name: "org.jetbrains.kotlin.*"
+        applies-to: "version-updates"
       - dependency-name: "org.jetbrains.kotlin:*"
+        applies-to: "version-updates"
       - dependency-name: "com.google.devtools.ksp*"
+        applies-to: "version-updates"
       - dependency-name: "androidx.compose:compose-bom"
+        applies-to: "version-updates"
       - dependency-name: "dev.detekt*"
+        applies-to: "version-updates"
       - dependency-name: "io.nlopez.compose.rules:*"
+        applies-to: "version-updates"
     groups:
-      androidx:
-        patterns:
-          - "androidx.*"
-          - "com.google.android.*"
-      third-party:
+      gradle-deps:
         patterns:
           - "*"
 
@@ -58,7 +70,7 @@ updates:
       interval: "monthly"
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 1
     commit-message:
       prefix: "chore"
       prefix-development: "chore"
@@ -74,9 +86,8 @@ updates:
     directory: "/core/native/rust"
     schedule:
       interval: "monthly"
-    cooldown:
-      default-days: 7
-    open-pull-requests-limit: 3
+    # Limit 0 disables version-update PRs (0.x bumps are breaking) while keeping security updates.
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "chore"
       prefix-development: "chore"
@@ -84,7 +95,3 @@ updates:
     labels:
       - dependencies
       - rust
-    groups:
-      rust-core:
-        patterns:
-          - "*"

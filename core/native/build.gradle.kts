@@ -86,7 +86,11 @@ fun resolveLibclangPath(ndkHome: String?): String? {
         else -> "linux-x86_64"
     }
     val dir = File(ndkHome, "toolchains/llvm/prebuilt/$prebuilt/lib")
-    return dir.takeIf { it.isDirectory }?.absolutePath
+    if (!dir.isDirectory) return null
+    // Linux NDKs ship libclang-cpp only; setting LIBCLANG_PATH without libclang.so blocks bindgen's system search.
+    val libNames = listOf("libclang.so", "libclang.dylib", "libclang.dll")
+    val hasLibclang = dir.listFiles { f -> libNames.any { f.name == it || f.name.startsWith("$it.") } }?.isNotEmpty() == true
+    return dir.takeIf { hasLibclang }?.absolutePath
 }
 
 val rustSourceInputs = files(

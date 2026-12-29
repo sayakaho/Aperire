@@ -11,7 +11,7 @@ permissions:
 jobs:
   auto-merge:
     name: Enable Auto-Merge for Safe Dependabot PRs
-    if: github.repository == 'sayakaho/Aperire' && github.event.sender.id == 49699333 && github.event.pull_request.user.id == 49699333 && github.event.repository.allow_auto_merge == true
+    if: github.repository == 'sayakaho/Aperire' && github.event.sender.id == 49699333 && github.event.pull_request.user.id == 49699333
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -38,9 +38,9 @@ jobs:
             exit 0
           fi
 
-          # Keep core Android toolchain upgrades under manual review.
+          # Keep core Android toolchain and UniFFI JNA bridge upgrades under manual review.
           case "$DEPENDENCY_NAMES" in
-            *com.android.tools.build*|*com.android.application*|*org.jetbrains.kotlin*|*com.google.devtools.ksp*|*androidx.compose:compose-bom*|*gradle-wrapper*)
+            *com.android.tools.build*|*com.android.application*|*com.android.library*|*org.jetbrains.kotlin*|*com.google.devtools.ksp*|*androidx.compose:compose-bom*|*gradle-wrapper*|*net.java.dev.jna*)
               echo "::notice::Skipping auto-merge for core toolchain dependency (${DEPENDENCY_NAMES})."
               exit 0
               ;;
