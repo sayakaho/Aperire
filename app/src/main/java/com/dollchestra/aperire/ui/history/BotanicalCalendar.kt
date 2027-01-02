@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,7 +52,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,12 +63,14 @@ import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.components.rememberDateFormatter
 import com.dollchestra.aperire.ui.components.rememberDayOfWeekNames
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuDefaults
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSingleChoiceMenuGroup
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
-import com.dollchestra.aperire.ui.designsystem.kit.PopoverDirection
+import com.dollchestra.aperire.ui.designsystem.kit.aperirePopoverTouchAnchor
 import com.dollchestra.aperire.ui.designsystem.kit.buildBlossomPath
+import com.dollchestra.aperire.ui.designsystem.kit.rememberPopoverTouchAnchorState
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -92,7 +94,7 @@ private object BotanicalCalendarDefaults {
     val WeekRowHeight = 46.dp
     val DayTileWidth = 40.dp
     val DayTileHeight = 42.dp
-    val DayTileCorner = 13.dp
+    val DayTileCorner = 16.dp
     val PipSize = 3.dp
     val CompactDotSize = 4.dp
     val MilestoneBlossomRadius = 3.6.dp
@@ -337,12 +339,18 @@ private fun ZineCalendarMasthead(
         label = "botanical_calendar_chevron_rot",
     )
 
+    val touchAnchor = rememberPopoverTouchAnchorState()
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Box(modifier = Modifier.weight(1f, fill = false)) {
+        Box(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .aperirePopoverTouchAnchor(touchAnchor),
+        ) {
             Surface(
                 shape = ExpressiveShapes.medium,
                 color = if (menuExpanded) colorScheme.surfaceContainerHigh else Color.Transparent,
@@ -361,7 +369,6 @@ private fun ZineCalendarMasthead(
                     Text(
                         text = monthNumberStr,
                         style = MaterialTheme.typography.headlineLarge.copy(
-                            fontFamily = FontFamily.Serif,
                             fontSize = 38.sp,
                             lineHeight = 38.sp,
                             letterSpacing = (-1.4).sp,
@@ -447,8 +454,9 @@ private fun ZineCalendarMasthead(
             AperirePopoverMenu(
                 expanded = menuExpanded,
                 onDismissRequest = onDismissMenu,
-                direction = PopoverDirection.Below,
-                alignment = PopoverAlignment.Start,
+                alignment = if (touchAnchor.offset != null) PopoverAlignment.Auto else PopoverAlignment.Start,
+                anchorOffset = touchAnchor.offset,
+                gap = if (touchAnchor.offset != null) AperireMenuDefaults.TouchAnchorSpacing else AperireMenuDefaults.AnchorSpacing,
                 width = BotanicalCalendarDefaults.MonthMenuWidth,
             ) {
                 AperireSingleChoiceMenuGroup(
@@ -461,6 +469,7 @@ private fun ZineCalendarMasthead(
                         val itemDigest = monthDigests[ym]
                         if (itemDigest != null && itemDigest.activeDayCount > 0) {
                             val accent = itemDigest.accentPair ?: defaultAccentPair
+                            val contentColor = LocalContentColor.current
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -471,14 +480,21 @@ private fun ZineCalendarMasthead(
                                         itemDigest.activeDayCount,
                                         itemDigest.activeDayCount,
                                     ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isSelected) colorScheme.onTertiaryContainer else colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (isSelected) {
+                                        contentColor.copy(alpha = 0.88f)
+                                    } else {
+                                        colorScheme.onSurface.copy(alpha = 0.74f)
+                                    },
                                 )
                                 Box(
                                     modifier = Modifier
                                         .size(6.dp)
                                         .clip(CircleShape)
-                                        .background(accent.onContainer.copy(alpha = 0.85f)),
+                                        .background(
+                                            if (isSelected) contentColor else accent.onContainer.copy(alpha = 0.85f),
+                                        ),
                                 )
                             }
                         }

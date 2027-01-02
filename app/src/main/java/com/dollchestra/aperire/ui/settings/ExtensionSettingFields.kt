@@ -16,11 +16,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTextField
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTextFieldOptions
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,14 +32,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.dollchestra.aperire.ui.designsystem.theme.RoundedUiFont
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -50,7 +49,6 @@ import com.dollchestra.aperire.domain.extension.SemanticIcon
 import com.dollchestra.aperire.domain.extension.SettingFieldSpec
 import com.dollchestra.aperire.domain.extension.SettingSelectStyle
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
-import com.dollchestra.aperire.ui.designsystem.kit.AperireSwitch
 import com.dollchestra.aperire.ui.designsystem.kit.AperireChipTone
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDialogConfirmButton
@@ -66,12 +64,12 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireListGroup
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListGroupScope
 import com.dollchestra.aperire.ui.designsystem.kit.AperireNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireRadioItem
+import com.dollchestra.aperire.ui.designsystem.kit.AperireSecureTextField
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.StandaloneListShape
 import com.dollchestra.aperire.ui.designsystem.kit.defaultListContainerColor
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
-import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.parseOptionalHexColor
 import com.dollchestra.aperire.ui.discover.toImageVector
 import androidx.compose.ui.res.pluralStringResource
@@ -501,7 +499,7 @@ private fun ColorSettingSegment(
                 if (!description.isNullOrBlank()) {
                     Text(
                         text = description,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
                     )
                 }
@@ -515,7 +513,7 @@ private fun ColorSettingSegment(
                 Text(
                     text = effectiveHex,
                     style = MaterialTheme.typography.labelMedium,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = RoundedUiFont,
                     color = colors.onSurfaceVariant,
                 )
                 Box(
@@ -551,8 +549,6 @@ private fun InfoSettingSegment(
             {
                 ExtensionSettingLeadingIcon(
                     icon = semantic.toImageVector(),
-                    containerColor = colors.surfaceContainerHigh,
-                    contentColor = colors.onSurfaceVariant,
                 )
             }
         },
@@ -568,7 +564,7 @@ private fun InfoSettingSegment(
                 if (!description.isNullOrBlank()) {
                     Text(
                         text = description,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
                     )
                 }
@@ -607,25 +603,13 @@ internal fun ExtensionSettingLeadingIcon(
     icon: ImageVector,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    containerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-    contentColor: Color = MaterialTheme.colorScheme.primary,
 ) {
-    val resolvedContainer = if (enabled) containerColor else containerColor.copy(alpha = 0.38f)
-    val resolvedContent = if (enabled) contentColor else contentColor.copy(alpha = 0.38f)
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(resolvedContainer),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = resolvedContent,
-            modifier = Modifier.size(20.dp),
-        )
-    }
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f),
+        modifier = modifier.size(24.dp),
+    )
 }
 
 @Composable
@@ -647,7 +631,7 @@ private fun SegmentHeaderText(
         if (!description.isNullOrBlank()) {
             Text(
                 text = description,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -773,28 +757,14 @@ private fun FormTextInputField(
     value: String,
     onValueChange: (String) -> Unit,
 ) {
-    OutlinedTextField(
+    AperireTextField(
         value = value,
         onValueChange = onValueChange,
-        singleLine = true,
-        shape = ExpressiveShapes.medium,
-        label = { Text(field.label) },
-        placeholder = field.placeholder?.let { hint ->
-            { Text(text = hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        },
-        trailingIcon = if (value.isNotEmpty()) {
-            {
-                IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        imageVector = AperireIcons.Close,
-                        contentDescription = stringResource(R.string.discover_extension_preferences_clear),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-        } else {
-            null
-        },
+        label = field.label,
+        placeholder = field.placeholder,
+        options = AperireTextFieldOptions(
+            clearContentDescription = stringResource(R.string.discover_extension_preferences_clear),
+        ),
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -805,48 +775,13 @@ private fun FormSecretInputField(
     value: String,
     onValueChange: (String) -> Unit,
 ) {
-    var revealed by remember(field.key) { mutableStateOf(false) }
-    OutlinedTextField(
+    AperireSecureTextField(
         value = value,
         onValueChange = onValueChange,
-        singleLine = true,
-        shape = ExpressiveShapes.medium,
-        label = { Text(field.label) },
-        visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
-        placeholder = field.placeholder?.let { hint ->
-            { Text(text = hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        },
-        trailingIcon = if (value.isNotEmpty()) {
-            {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(end = 4.dp),
-                ) {
-                    IconButton(onClick = { revealed = !revealed }, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            imageVector = if (revealed) AperireIcons.VisibilityOff else AperireIcons.Visibility,
-                            contentDescription = stringResource(
-                                if (revealed) {
-                                    R.string.discover_extension_preferences_hide_secret
-                                } else {
-                                    R.string.discover_extension_preferences_show_secret
-                                }
-                            ),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            imageVector = AperireIcons.Close,
-                            contentDescription = stringResource(R.string.discover_extension_preferences_clear),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            }
-        } else {
-            null
-        },
+        label = field.label,
+        placeholder = field.placeholder,
+        resetKey = field.key,
+        showClearButton = true,
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -858,31 +793,26 @@ private fun FormNumberInputField(
     onValueChange: (String) -> Unit,
 ) {
     val numberValid = isValidFormNumberInput(field, value)
-    OutlinedTextField(
+    AperireTextField(
         value = value,
         onValueChange = { raw -> onValueChange(raw.filter { it.isDigit() || it == '.' || it == '-' }) },
-        singleLine = true,
-        isError = !numberValid,
-        shape = ExpressiveShapes.medium,
-        label = { Text(field.label) },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        placeholder = field.placeholder?.let { hint ->
-            { Text(text = hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        },
-        suffix = field.unit?.takeIf { it.isNotBlank() }?.let { unit -> { Text(unit) } },
+        label = field.label,
+        placeholder = field.placeholder,
         supportingText = if (field.min != null || field.max != null) {
-            {
-                Text(
-                    text = stringResource(
-                        R.string.discover_extension_preferences_range_hint,
-                        field.min?.let(::formatSettingNumber) ?: "−∞",
-                        field.max?.let(::formatSettingNumber) ?: "∞",
-                    )
-                )
-            }
+            stringResource(
+                R.string.discover_extension_preferences_range_hint,
+                field.min?.let(::formatSettingNumber) ?: "−∞",
+                field.max?.let(::formatSettingNumber) ?: "∞",
+            )
         } else {
             null
         },
+        isError = !numberValid,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        options = AperireTextFieldOptions(
+            showClearButton = false,
+            suffix = field.unit?.takeIf { it.isNotBlank() },
+        ),
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -894,25 +824,11 @@ private fun FormToggleInputField(
     onValueChange: (String) -> Unit,
 ) {
     val checked = value.toBooleanStrictOrNull() ?: field.defaultValue
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = field.label,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        AperireSwitch(
-            checked = checked,
-            onCheckedChange = { next -> onValueChange(next.toString()) },
-        )
-    }
+    AperireSwitchItem(
+        title = field.label,
+        checked = checked,
+        onCheckedChange = { next -> onValueChange(next.toString()) },
+    )
 }
 
 @Composable
@@ -925,6 +841,7 @@ private fun TextSettingDialog(
     var input by remember(spec.key, initialValue) { mutableStateOf(initialValue) }
     AperireDialog(
         title = spec.label,
+        icon = AperireIcons.Edit,
         onDismissRequest = onDismiss,
         confirmButton = {
             AperireDialogConfirmButton(
@@ -948,27 +865,13 @@ private fun TextSettingDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            OutlinedTextField(
+            AperireTextField(
                 value = input,
                 onValueChange = { input = it },
-                singleLine = true,
-                shape = ExpressiveShapes.medium,
-                placeholder = spec.placeholder?.let { hint ->
-                    { Text(text = hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                },
-                trailingIcon = if (input.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { input = "" }, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                imageVector = AperireIcons.Close,
-                                contentDescription = stringResource(R.string.discover_extension_preferences_clear),
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                } else {
-                    null
-                },
+                placeholder = spec.placeholder,
+                options = AperireTextFieldOptions(
+                    clearContentDescription = stringResource(R.string.discover_extension_preferences_clear),
+                ),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -982,8 +885,7 @@ private fun SecretSettingDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    var input by remember(spec.key, initialValue) { mutableStateOf(initialValue) }
-    var revealed by remember(spec.key) { mutableStateOf(false) }
+    val inputState = remember(spec.key, initialValue) { TextFieldState(initialValue) }
 
     AperireDialog(
         title = spec.label,
@@ -992,7 +894,7 @@ private fun SecretSettingDialog(
         confirmButton = {
             AperireDialogConfirmButton(
                 text = stringResource(R.string.discover_extension_preferences_save),
-                onClick = { onConfirm(input) },
+                onClick = { onConfirm(inputState.text.toString()) },
             )
         },
         dismissButton = {
@@ -1011,48 +913,10 @@ private fun SecretSettingDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                singleLine = true,
-                shape = ExpressiveShapes.medium,
-                visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
-                placeholder = {
-                    Text(
-                        text = spec.placeholder ?: stringResource(R.string.discover_extension_preferences_secret_hint),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                trailingIcon = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(end = 4.dp),
-                    ) {
-                        if (input.isNotEmpty()) {
-                            IconButton(onClick = { revealed = !revealed }, modifier = Modifier.size(32.dp)) {
-                                Icon(
-                                    imageVector = if (revealed) AperireIcons.VisibilityOff else AperireIcons.Visibility,
-                                    contentDescription = stringResource(
-                                        if (revealed) {
-                                            R.string.discover_extension_preferences_hide_secret
-                                        } else {
-                                            R.string.discover_extension_preferences_show_secret
-                                        }
-                                    ),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(onClick = { input = "" }, modifier = Modifier.size(32.dp)) {
-                                Icon(
-                                    imageVector = AperireIcons.Close,
-                                    contentDescription = stringResource(R.string.discover_extension_preferences_clear),
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
-                },
+            AperireSecureTextField(
+                state = inputState,
+                placeholder = spec.placeholder ?: stringResource(R.string.discover_extension_preferences_secret_hint),
+                showClearButton = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -1071,6 +935,7 @@ private fun NumberSettingDialog(
 
     AperireDialog(
         title = spec.label,
+        icon = AperireIcons.Numbers,
         onDismissRequest = onDismiss,
         confirmButton = {
             AperireDialogConfirmButton(
@@ -1095,30 +960,25 @@ private fun NumberSettingDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            OutlinedTextField(
+            AperireTextField(
                 value = input,
                 onValueChange = { raw -> input = raw.filter { it.isDigit() || it == '.' || it == '-' } },
-                singleLine = true,
-                isError = !isValid,
-                shape = ExpressiveShapes.medium,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                placeholder = spec.placeholder?.let { hint ->
-                    { Text(text = hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                },
-                suffix = spec.unit?.takeIf { it.isNotBlank() }?.let { unit -> { Text(unit) } },
+                placeholder = spec.placeholder,
                 supportingText = if (spec.min != null || spec.max != null) {
-                    {
-                        Text(
-                            text = stringResource(
-                                R.string.discover_extension_preferences_range_hint,
-                                spec.min?.let(::formatSettingNumber) ?: "−∞",
-                                spec.max?.let(::formatSettingNumber) ?: "∞",
-                            )
-                        )
-                    }
+                    stringResource(
+                        R.string.discover_extension_preferences_range_hint,
+                        spec.min?.let(::formatSettingNumber) ?: "−∞",
+                        spec.max?.let(::formatSettingNumber) ?: "∞",
+                    )
                 } else {
                     null
                 },
+                isError = !isValid,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                options = AperireTextFieldOptions(
+                    showClearButton = false,
+                    suffix = spec.unit?.takeIf { it.isNotBlank() },
+                ),
                 modifier = Modifier.fillMaxWidth(),
             )
         }

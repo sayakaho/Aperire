@@ -6,10 +6,11 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -50,7 +51,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,16 +58,15 @@ import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.CloudServiceType
-import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.components.DarkModeButtonGroup
 import com.dollchestra.aperire.ui.components.cloud.CloudDirectoryListSection
 import com.dollchestra.aperire.ui.components.cloud.DirectoryListSection
-import com.dollchestra.aperire.ui.components.icon
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
-import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.AperireColorPickerDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListItem
+import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListGroup
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListItemSubtitle
@@ -115,7 +114,7 @@ private object OnboardingStepDefaults {
     val ListWatermarkSize = 78.dp
     val ListWatermarkOffsetX = 10.dp
     val ListWatermarkOffsetY = 10.dp
-    val ExpandedCardCornerRadius = 24.dp
+    val ExpandedCardCornerRadius = 16.dp
     val ExpandedWatermarkSize = 116.dp
     val ExpandedWatermarkOffsetX = 18.dp
     val ExpandedWatermarkOffsetY = (-14).dp
@@ -145,7 +144,6 @@ private fun OnboardingEditorialHeader(
             Text(
                 text = step.folioNumber(),
                 style = MaterialTheme.typography.headlineLarge.copy(
-                    fontFamily = FontFamily.Serif,
                     fontSize = 42.sp,
                     lineHeight = 42.sp,
                     letterSpacing = (-1.5).sp,
@@ -209,7 +207,7 @@ internal fun OnboardingWelcomeStep(
                 .fillMaxWidth()
                 .height(OnboardingStepDefaults.WelcomeMonographStageHeight)
                 .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
+                    interactionSource = null,
                     indication = null,
                     onClick = onNudgeMonograph,
                 ),
@@ -236,7 +234,6 @@ internal fun OnboardingWelcomeStep(
                 Text(
                     text = OnboardingStep.Welcome.folioNumber(),
                     style = MaterialTheme.typography.displayMedium.copy(
-                        fontFamily = FontFamily.Serif,
                         fontSize = 58.sp,
                         lineHeight = 58.sp,
                         letterSpacing = (-2.2).sp,
@@ -254,7 +251,6 @@ internal fun OnboardingWelcomeStep(
                 Text(
                     text = stringResource(R.string.app_name).uppercase(),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = FontFamily.Serif,
                         letterSpacing = 2.8.sp,
                     ),
                     fontWeight = FontWeight.SemiBold,
@@ -267,7 +263,6 @@ internal fun OnboardingWelcomeStep(
         Text(
             text = stringResource(R.string.onboarding_welcome_title),
             style = MaterialTheme.typography.displaySmall.copy(
-                fontFamily = FontFamily.Serif,
                 fontSize = 34.sp,
                 lineHeight = 41.sp,
                 letterSpacing = (-0.6).sp,
@@ -293,9 +288,10 @@ internal fun OnboardingWelcomeStep(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             OnboardingStepDefaults.SupportedFormats.forEachIndexed { index, format ->
                 if (index > 0) {
@@ -303,16 +299,19 @@ internal fun OnboardingWelcomeStep(
                         text = "/",
                         style = MaterialTheme.typography.labelSmall,
                         color = colorScheme.outlineVariant,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 Text(
                     text = format,
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = FontFamily.Serif,
                         letterSpacing = 1.4.sp,
                     ),
                     fontWeight = FontWeight.SemiBold,
                     color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -402,7 +401,7 @@ internal fun OnboardingAppearanceStep(
     }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(AperireListSpacing.BlockGap),
+        verticalArrangement = Arrangement.spacedBy(AperireListSpacing.SettingsGroupGap),
         modifier = modifier.fillMaxWidth(),
     ) {
         OnboardingEditorialHeader(
@@ -419,13 +418,9 @@ internal fun OnboardingAppearanceStep(
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AperireSectionHeader(title = stringResource(R.string.appearance_theme_mode))
-            AperireButtonGroup(
-                items = DarkModePreference.entries,
-                selectedItem = settings.darkMode,
-                onSelectItem = { onAction(OnboardingAction.SelectDarkMode(it)) },
-                itemIcon = { it.icon },
-                itemLabel = { stringResource(it.labelRes) },
-                modifier = Modifier.fillMaxWidth(),
+            DarkModeButtonGroup(
+                selectedMode = settings.darkMode,
+                onSelectMode = { onAction(OnboardingAction.SelectDarkMode(it)) },
             )
         }
 
@@ -543,7 +538,7 @@ private fun AppearanceSpecimenDockCard(
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         text = stringResource(R.string.onboarding_appearance_preview_book_title),
-                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif),
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = colorScheme.onSurface,
                         maxLines = 1,
@@ -983,7 +978,7 @@ internal fun OnboardingStoragePermissionsStep(
     val greenAccent = MaterialTheme.accentColors[ExpressiveAccent.Green]
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(AperireListSpacing.BlockGap),
+        verticalArrangement = Arrangement.spacedBy(AperireListSpacing.SettingsGroupGap),
         modifier = modifier.fillMaxWidth(),
     ) {
         OnboardingEditorialHeader(

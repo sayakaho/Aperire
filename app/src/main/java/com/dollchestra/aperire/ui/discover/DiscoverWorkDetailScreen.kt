@@ -1,12 +1,8 @@
 
 package com.dollchestra.aperire.ui.discover
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
-import android.os.Build
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.slideInVertically
@@ -66,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -78,8 +75,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.extension.ClickableTag
 import com.dollchestra.aperire.domain.extension.ExtraDetailSection
@@ -88,6 +83,7 @@ import com.dollchestra.aperire.domain.extension.RemoteWorkDetail
 import com.dollchestra.aperire.domain.extension.SemanticMetric
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.ui.components.TransferTopBarAction
+import com.dollchestra.aperire.ui.components.copyTextToClipboard
 import com.dollchestra.aperire.ui.components.category.CategoryAssignmentDialog
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
@@ -112,11 +108,14 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireExpandChevron
 import com.dollchestra.aperire.ui.designsystem.kit.AperireCheckboxItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListGroup
 import com.dollchestra.aperire.ui.designsystem.kit.listGroup
+import com.dollchestra.aperire.ui.designsystem.kit.rememberLatchedBackProgress
+import com.dollchestra.aperire.ui.designsystem.kit.rememberPredictiveBackProgressState
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.hapticToggle
 import kotlinx.coroutines.launch
 
 private val WorkDetailInfoLabelWidth = 88.dp
@@ -150,9 +149,9 @@ fun DiscoverWorkDetailScreen(
     var showCreateCategorySheet by remember { mutableStateOf(false) }
     var showRemoveFromShelfDialog by remember { mutableStateOf(false) }
 
-    val selectionBackState = rememberNavigationEventState(NavigationEventInfo.None)
+    val selectionBackProgressState = rememberPredictiveBackProgressState()
     ScopedNavigationBackHandler(
-        state = selectionBackState,
+        progressState = selectionBackProgressState,
         isBackEnabled = state.isSelectionMode,
         onBackComplete = { viewModel.toggleSelectionMode() },
     )
@@ -182,7 +181,8 @@ fun DiscoverWorkDetailScreen(
             } else {
                 currentResources.getString(R.string.discover_work_add_to_shelf_failed)
             }
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
         }
     }
 
@@ -202,7 +202,8 @@ fun DiscoverWorkDetailScreen(
             } else {
                 currentResources.getString(R.string.discover_work_remove_from_shelf_failed)
             }
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
         }
     }
 
@@ -286,8 +287,11 @@ fun DiscoverWorkDetailScreen(
                     },
                     onCopyLink = {
                         showOverflowMenu = false
-                        copyToClipboard(context, state.displayTitle, webUrl)
-                        Toast.makeText(context, R.string.discover_work_link_copied, Toast.LENGTH_SHORT).show()
+                        context.copyTextToClipboard(
+                            label = state.displayTitle,
+                            text = webUrl,
+                            toastRes = R.string.discover_work_link_copied,
+                        )
                     },
                     onRefresh = {
                         showOverflowMenu = false
@@ -297,18 +301,33 @@ fun DiscoverWorkDetailScreen(
             }
         },
         bottomBar = {
+            val isBarVisible = state.isSelectionMode && state.detail != null
             AnimatedVisibility(
-                visible = state.isSelectionMode && state.detail != null,
+                visible = isBarVisible,
                 enter = slideInVertically(animationSpec = MotionTokens.smoothPlacement()) { it },
                 exit = slideOutVertically(animationSpec = MotionTokens.snappyToggle()) { it },
             ) {
-                ChapterSelectionActionBar(
-                    selectedCount = state.selectedChapterIds.size,
-                    totalCount = state.episodes.size,
-                    onSelectAll = viewModel::selectAllChapters,
-                    onClear = viewModel::clearSelection,
-                    onDownloadSelection = { triggerDownload(true) },
+                val selectionBackProgress = rememberLatchedBackProgress(
+                    progressState = selectionBackProgressState,
+                    visible = isBarVisible,
                 )
+                Box(
+                    modifier = Modifier.graphicsLayer {
+                        val p = selectionBackProgress()
+                        if (p > 0f) {
+                            translationY = 24.dp.toPx() * p
+                            alpha = (1f - p * 0.85f).coerceIn(0f, 1f)
+                        }
+                    },
+                ) {
+                    ChapterSelectionActionBar(
+                        selectedCount = state.selectedChapterIds.size,
+                        totalCount = state.episodes.size,
+                        onSelectAll = viewModel::selectAllChapters,
+                        onClear = viewModel::clearSelection,
+                        onDownloadSelection = { triggerDownload(true) },
+                    )
+                }
             }
         },
     ) { contentPadding ->
@@ -366,7 +385,9 @@ fun DiscoverWorkDetailScreen(
                     onToggleVolumeSelection = viewModel::toggleVolumeSelection,
                     onToggleChapterSelection = viewModel::toggleChapterSelection,
                     onLoadMoreToc = viewModel::loadMoreToc,
-                    onCopyText = { label, text -> copyValueWithFeedback(context, label, text) },
+                    onCopyText = { label, text ->
+                        context.copyTextToClipboard(label, text, toastRes = R.string.book_detail_copied)
+                    },
                 )
             }
         }
@@ -1300,7 +1321,6 @@ private fun TocHeaderIconToggleButton(
     label: String,
     onClick: () -> Unit,
 ) {
-    val haptics = AperireHaptics.current
     val colors = MaterialTheme.colorScheme
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
@@ -1312,10 +1332,7 @@ private fun TocHeaderIconToggleButton(
         state = rememberTooltipState(),
     ) {
         IconButton(
-            onClick = {
-                haptics.toggle(!checked)
-                onClick()
-            },
+            onClick = hapticToggle(checked, onClick),
             colors = IconButtonDefaults.iconButtonColors(
                 containerColor = if (checked) colors.secondaryContainer else Color.Transparent,
                 contentColor = if (checked) colors.onSecondaryContainer else colors.onSurfaceVariant,
@@ -1537,18 +1554,6 @@ private fun reverseTocPreservingGroups(toc: List<RemoteTocNode>): List<RemoteToc
             segment.groupHeader?.let(::add)
             addAll(segment.episodes.asReversed())
         }
-    }
-}
-
-private fun copyToClipboard(context: Context, label: String, text: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
-}
-
-private fun copyValueWithFeedback(context: Context, label: String, text: String) {
-    copyToClipboard(context, label, text)
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        Toast.makeText(context, context.getString(R.string.book_detail_copied), Toast.LENGTH_SHORT).show()
     }
 }
 

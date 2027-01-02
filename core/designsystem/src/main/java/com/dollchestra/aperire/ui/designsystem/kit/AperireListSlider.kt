@@ -182,7 +182,7 @@ fun AperireSliderItem(
             .fillMaxWidth()
             .clip(effectiveShape)
             .background(containerColor)
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

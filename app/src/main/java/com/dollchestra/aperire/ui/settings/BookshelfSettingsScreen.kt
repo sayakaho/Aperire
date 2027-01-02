@@ -80,7 +80,7 @@ import kotlin.math.roundToInt
 // region 1. 入口与配置契约
 
 private object BookshelfSettingsDefaults {
-    val StageShape = RoundedCornerShape(22.dp)
+    val StageShape = RoundedCornerShape(16.dp)
     val StagePadding = 12.dp
     val HeroModeGap = 10.dp
     val PreviewStageContentHeight = 184.dp
@@ -270,7 +270,7 @@ fun BookshelfSettingsContent(
             verticalArrangement = Arrangement.Top,
             modifier = Modifier.fillMaxSize(),
         ) {
-            listSections {
+            listSections(settings = true) {
                 section(keyPrefix = "bookshelf_preview_layout") {
                     block(
                         key = "preview_and_grid_options",

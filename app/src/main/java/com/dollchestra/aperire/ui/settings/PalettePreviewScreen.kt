@@ -1,12 +1,7 @@
 
 package com.dollchestra.aperire.ui.settings
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
-import android.util.Log
-import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -69,6 +64,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.components.copyTextToClipboard
 import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
@@ -78,6 +74,7 @@ import com.dollchestra.aperire.domain.system.resolveSpecVersion
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
+import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireColorPickerDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
@@ -87,6 +84,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireScrollableMenuGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
+import com.dollchestra.aperire.ui.designsystem.theme.HoverStateLayerShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.buildAppColorScheme
 import com.dollchestra.aperire.ui.designsystem.theme.parseOptionalHexColor
@@ -109,7 +107,7 @@ private object PalettePreviewDefaults {
 
     val WideLayoutBreakpoint = 600.dp
     val RolesLandscapeBreakpoint = 680.dp
-    val SectionSpacing = 16.dp
+    val SectionSpacing = AperireListSpacing.SettingsGroupGap
     val TonalStripShape = RoundedCornerShape(6.dp)
     val PopoverWidth = 272.dp
     val TileHeight = 46.dp
@@ -783,18 +781,6 @@ private fun <T> PreviewMenuOptionList(
                 onClick = { onSelectOption(option) },
                 shapes = MenuDefaults.itemShape(index = indexOffset + index, count = count),
                 leadingIcon = leadingIcon?.let { { it(option) } },
-                selectedLeadingIcon = leadingIcon?.let { { it(option) } },
-                trailingContent = if (leadingIcon != null && isSelected) {
-                    {
-                        Icon(
-                            imageVector = AperireIcons.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(MenuDefaults.LeadingIconSize),
-                        )
-                    }
-                } else {
-                    null
-                },
             )
         }
     }
@@ -937,6 +923,7 @@ private fun TonalSwatchCell(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .background(swatch.color)
+            .clip(HoverStateLayerShape)
             .clickable { onCopyColor(swatch.hex) },
     ) {
         Text(
@@ -1094,6 +1081,7 @@ private fun SemanticTile(
         modifier = modifier
             .height(height)
             .background(spec.bgColor)
+            .clip(HoverStateLayerShape)
             .clickable { onCopyColor(spec.hex) }
             .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.CenterStart,
@@ -1194,20 +1182,11 @@ private fun ColorScheme.inverseRoleTiles(): List<RoleTileSpec> = listOf(
 )
 
 private fun copyColorToClipboard(context: Context, hex: String) {
-    runCatching {
-        val clipboard = context.getSystemService(ClipboardManager::class.java)
-        val clip = ClipData.newPlainText(context.getString(R.string.palette_preview_clipboard_label), hex)
-        clipboard?.setPrimaryClip(clip)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            Toast.makeText(
-                context,
-                context.getString(R.string.palette_preview_copied, hex),
-                Toast.LENGTH_SHORT,
-            ).show()
-        }
-    }.onFailure { e ->
-        Log.w(PalettePreviewDefaults.TAG, "Failed to copy color to clipboard", e)
-    }
+    context.copyTextToClipboard(
+        label = context.getString(R.string.palette_preview_clipboard_label),
+        text = hex,
+        toastMessage = context.getString(R.string.palette_preview_copied, hex),
+    )
 }
 
 @Preview(name = "Palette Preview Screen Preview", showBackground = true)

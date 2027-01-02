@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.net.Uri
 import android.util.Base64
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.collection.LruCache
@@ -136,6 +135,7 @@ import androidx.compose.ui.util.lerp
 import androidx.core.graphics.createBitmap
 import androidx.navigationevent.NavigationEvent
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.components.showToast
 import com.dollchestra.aperire.data.storage.BitmapScaleMode
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.data.storage.ImageBackdropKind
@@ -155,7 +155,6 @@ import com.dollchestra.aperire.ui.designsystem.kit.NavigationBackGestureHandler
 import com.dollchestra.aperire.ui.designsystem.kit.aperireSkeletonShimmer
 import com.dollchestra.aperire.ui.designsystem.kit.rememberAperireShimmerPhase
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
-import com.dollchestra.aperire.ui.designsystem.kit.PopoverDirection
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import kotlinx.coroutines.CancellationException
@@ -179,6 +178,7 @@ const val BOOK_COVER_VIRTUAL_URL = "aperire://cover"
 
 private const val VIEWER_BACKDROP_MAX_ALPHA = 1.0f
 private const val VIEWER_BACKDROP_DISMISS_FACTOR = 0.75f
+private const val VIEWER_HUD_FADE_END = 0.35f
 private const val VIEWER_BACKDROP_SCALE_FACTOR = 0.14f
 private const val FLIGHT_VISIBILITY_THRESHOLD = 0.001f
 private const val ENTRY_BITMAP_WAIT_TIMEOUT_MS = 80L
@@ -413,7 +413,7 @@ private data class ActiveFlightSnapshot(
     val item: GalleryImageItem,
     val anchor: BookImageAnchor?,
     val startRectLocal: Rect?,
-    val initialBackdropFactor: Float = 1f
+    val dismissProgress: Float = 0f
 )
 
 @Stable
@@ -520,7 +520,7 @@ fun BookImageViewer(
                 showCoverCustomizer = false
             }
             val msgRes = if (success) successMsgRes else R.string.reader_cover_update_failed
-            Toast.makeText(context, currentResources.getString(msgRes), Toast.LENGTH_SHORT).show()
+            context.showToast(currentResources.getString(msgRes))
         }
     }
 
@@ -606,7 +606,6 @@ fun BookImageViewer(
                     item = targetItem,
                     anchor = entryAnchor,
                     startRectLocal = null,
-                    initialBackdropFactor = 1f
                 )
 
                 val cachedFull = fullImageCache[targetItem.key]
@@ -688,6 +687,7 @@ fun BookImageViewer(
     var dismissDragY by remember { mutableFloatStateOf(0f) }
     var dismissReboundJob by remember { mutableStateOf<Job?>(null) }
     var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
+    var predictiveBackReboundJob by remember { mutableStateOf<Job?>(null) }
     var predictiveSwipeEdge by remember { mutableIntStateOf(NavigationEvent.EDGE_LEFT) }
 
     val dismissThresholdPx = with(density) { 110.dp.toPx() }
@@ -698,33 +698,20 @@ fun BookImageViewer(
         return maxOf(pull, predictiveBackProgress)
     }
 
-    fun gestureBackdropFactor(): Float =
-        (1f - combinedDismissProgress() * VIEWER_BACKDROP_DISMISS_FACTOR).coerceIn(0f, 1f)
+    fun currentDismissProgress(): Float = when (phase) {
+        ViewerTransitionPhase.Open -> combinedDismissProgress()
+        ViewerTransitionPhase.Exiting -> activeFlight?.dismissProgress ?: 0f
+        else -> 0f
+    }
 
-    fun resolveBackdropAlpha(): Float = when (phase) {
-        ViewerTransitionPhase.Entering -> transitionProgress.value.coerceIn(0f, 1f) * VIEWER_BACKDROP_MAX_ALPHA
-        ViewerTransitionPhase.Open -> gestureBackdropFactor() * VIEWER_BACKDROP_MAX_ALPHA
-        ViewerTransitionPhase.Exiting -> {
-            val startFactor = activeFlight?.initialBackdropFactor ?: 1f
-            transitionProgress.value.coerceIn(0f, 1f) * startFactor * VIEWER_BACKDROP_MAX_ALPHA
-        }
-        ViewerTransitionPhase.Closed -> 0f
+    fun resolveBackdropAlpha(): Float {
+        val opacity = 1f - currentDismissProgress() * VIEWER_BACKDROP_DISMISS_FACTOR
+        return transitionProgress.value.coerceIn(0f, 1f) * opacity * VIEWER_BACKDROP_MAX_ALPHA
     }
 
     fun resolveHudProgress(): Float {
-        val tapAlpha = tapHudAlphaState.value
-        return when (phase) {
-            ViewerTransitionPhase.Entering -> transitionProgress.value.coerceIn(0f, 1f) * tapAlpha
-            ViewerTransitionPhase.Open -> {
-                val gestureFactor = (1f - (combinedDismissProgress() / 0.35f)).coerceIn(0f, 1f)
-                gestureFactor * tapAlpha
-            }
-            ViewerTransitionPhase.Exiting -> {
-                val startFactor = activeFlight?.initialBackdropFactor ?: 1f
-                transitionProgress.value.coerceIn(0f, 1f) * startFactor * tapAlpha
-            }
-            ViewerTransitionPhase.Closed -> 0f
-        }
+        val gestureAlpha = (1f - currentDismissProgress() / VIEWER_HUD_FADE_END).coerceIn(0f, 1f)
+        return transitionProgress.value.coerceIn(0f, 1f) * gestureAlpha * tapHudAlphaState.value
     }
 
     val isPagerScrollEnabled by remember(phase) {
@@ -760,6 +747,24 @@ fun BookImageViewer(
         }
     }
 
+    fun animatePredictiveBackCancel() {
+        predictiveBackReboundJob?.cancel()
+        val start = predictiveBackProgress
+        if (start <= 0.005f) {
+            predictiveBackProgress = 0f
+            return
+        }
+        predictiveBackReboundJob = scope.launch {
+            animate(
+                initialValue = start,
+                targetValue = 0f,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+            ) { value, _ ->
+                predictiveBackProgress = value.coerceIn(0f, 1f)
+            }
+        }
+    }
+
     fun requestDismiss() {
         if (phase == ViewerTransitionPhase.Exiting || phase == ViewerTransitionPhase.Closed) return
         val item = currentItem
@@ -769,6 +774,7 @@ fun BookImageViewer(
             return
         }
         dismissReboundJob?.cancel()
+        predictiveBackReboundJob?.cancel()
         val canUseInitialFallback = item.anchorKey == openedAnchorKey
         val exitAnchor = resolveAnchorForKey(item.anchorKey, allowInitialFallback = canUseInitialFallback)
         val cachedFull = fullImageCache[item.key]
@@ -779,7 +785,7 @@ fun BookImageViewer(
         val baseRect = computeCenteredImageRect(viewerSize, aspectRatio)
         val containerCenter = Offset(viewerSize.width / 2f, viewerSize.height / 2f)
         val pageState = viewerState.getPageState(item.key)
-        val dismissProgress = combinedDismissProgress()
+        val dismissProgress = currentDismissProgress()
         val dragScale = 1f - dismissProgress * VIEWER_BACKDROP_SCALE_FACTOR
         val edgeDirection = if (predictiveSwipeEdge == NavigationEvent.EDGE_LEFT) 1f else -1f
         val predictiveTx = edgeDirection * predictiveBackProgress * with(density) { 36.dp.toPx() }
@@ -801,7 +807,7 @@ fun BookImageViewer(
             item = item,
             anchor = exitAnchor,
             startRectLocal = startRect,
-            initialBackdropFactor = gestureBackdropFactor()
+            dismissProgress = dismissProgress
         )
         activeFlightImage = flightImg
         anchorRegistry?.activeHiddenKey = if (exitAnchor != null) item.anchorKey else null
@@ -826,15 +832,17 @@ fun BookImageViewer(
             !showCoverCustomizer &&
             !showOverflowMenu,
         onBackStart = { event ->
+            predictiveBackReboundJob?.cancel()
             predictiveBackProgress = event.progress
             predictiveSwipeEdge = event.swipeEdge
         },
         onBackProgress = { event ->
+            predictiveBackReboundJob?.cancel()
             predictiveBackProgress = event.progress
             predictiveSwipeEdge = event.swipeEdge
         },
         onBackCancel = {
-            predictiveBackProgress = 0f
+            animatePredictiveBackCancel()
         },
         onBackComplete = {
             requestDismiss()
@@ -844,6 +852,7 @@ fun BookImageViewer(
     LaunchedEffect(effectivePreview.url, galleryItems.size, initialIndex) {
         viewerState.resetAll()
         dismissReboundJob?.cancel()
+        predictiveBackReboundJob?.cancel()
         dismissDragY = 0f
         predictiveBackProgress = 0f
         if (galleryItems.isNotEmpty()) {
@@ -1101,7 +1110,7 @@ fun BookImageViewer(
                             false
                         }
                         val msgRes = if (success) R.string.reader_image_saved else R.string.reader_image_save_failed
-                        Toast.makeText(context, currentResources.getString(msgRes), Toast.LENGTH_SHORT).show()
+                        context.showToast(currentResources.getString(msgRes))
                     }
                 }
             )
@@ -1306,7 +1315,6 @@ private fun ViewerOverflowMenu(
         AperirePopoverMenu(
             expanded = expanded,
             onDismissRequest = onDismissRequest,
-            direction = PopoverDirection.Below,
             alignment = PopoverAlignment.End,
             width = ViewerMenuWidth,
         ) {

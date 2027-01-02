@@ -29,6 +29,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTextField
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTextFieldDefaults
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTextFieldOptions
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -88,7 +91,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExperimentalMaterial3Api
 
 private const val MAX_FILTERED_SUGGESTIONS = 12
-private val FieldTextShape = RoundedCornerShape(14.dp)
 private val CategoryEditorMenuWidth = 180.dp
 private val CategoryEditorMenuMaxHeight = 280.dp
 
@@ -190,7 +192,7 @@ fun CategoryEditorSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 16.dp)
         ) {
             Text(
                 text = stringResource(
@@ -225,15 +227,15 @@ fun CategoryEditorSheet(
                             IconButton(onClick = { nameInput = "" }) {
                                 Icon(
                                     imageVector = AperireIcons.Close,
-                                    contentDescription = stringResource(R.string.bookshelf_category_clear_input)
+                                    contentDescription = stringResource(R.string.bookshelf_category_clear_input),
                                 )
                             }
                         }
                     } else {
                         null
                     },
-                    shape = FieldTextShape,
-                    modifier = Modifier.fillMaxWidth()
+                    shape = AperireTextFieldDefaults.Shape,
+                    modifier = Modifier.fillMaxWidth(),
                 )
 
                 if (!isEditing) {
@@ -568,41 +570,25 @@ private fun ConditionEditorSegmentedRow(
                 )
             }
             else -> {
-            OutlinedTextField(
+            AperireTextField(
                 value = condition.value,
                 onValueChange = { onConditionChange(condition.copy(value = it)) },
-                placeholder = {
-                    Text(
-                        stringResource(
-                            if (condition.operator == CategoryRuleOperator.REGEX) {
-                                R.string.bookshelf_category_rule_regex_hint
-                            } else {
-                                R.string.bookshelf_category_rule_value_hint
-                            }
-                        )
-                    )
-                },
-                singleLine = true,
+                placeholder = stringResource(
+                    if (condition.operator == CategoryRuleOperator.REGEX) {
+                        R.string.bookshelf_category_rule_regex_hint
+                    } else {
+                        R.string.bookshelf_category_rule_value_hint
+                    }
+                ),
                 isError = isRegexInvalid,
                 supportingText = if (isRegexInvalid) {
-                    { Text(stringResource(R.string.bookshelf_category_rule_invalid_regex)) }
+                    stringResource(R.string.bookshelf_category_rule_invalid_regex)
                 } else {
                     null
                 },
-                trailingIcon = if (condition.value.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { onConditionChange(condition.copy(value = "")) }) {
-                            Icon(
-                                imageVector = AperireIcons.Close,
-                                contentDescription = stringResource(R.string.bookshelf_category_clear_input),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                } else {
-                    null
-                },
-                shape = FieldTextShape,
+                options = AperireTextFieldOptions(
+                    clearContentDescription = stringResource(R.string.bookshelf_category_clear_input),
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -813,59 +799,27 @@ private fun QuickCategoryPresetRow(
 private fun RuleMatchPreviewSection(
     matchedBookCount: Int
 ) {
-    AperireListGroup(
-        containerColor = MaterialTheme.colorScheme.surfaceBright,
-        modifier = Modifier.fillMaxWidth()
+    val title = if (matchedBookCount > 0) {
+        pluralStringResource(R.plurals.bookshelf_category_rule_match_preview, matchedBookCount, matchedBookCount)
+    } else {
+        stringResource(R.string.bookshelf_category_rule_match_none)
+    }
+    AperireListItem(
+        leadingContent = {
+            Icon(
+                imageVector = AperireIcons.LibraryBooks,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        },
+        supportingContent = { Text(stringResource(R.string.bookshelf_category_rule_live_desc)) },
     ) {
-        item(key = "match_preview") {
-            val shape = LocalListItemShape.current ?: RoundedCornerShape(16.dp)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(defaultListContainerColor())
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-            ) {
-                Icon(
-                    imageVector = AperireIcons.LibraryBooks,
-                    contentDescription = null,
-                    tint = if (matchedBookCount > 0) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(20.dp)
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    AperireTickerText(
-                        text = if (matchedBookCount > 0) {
-                            pluralStringResource(
-                                R.plurals.bookshelf_category_rule_match_preview,
-                                matchedBookCount,
-                                matchedBookCount
-                            )
-                        } else {
-                            stringResource(R.string.bookshelf_category_rule_match_none)
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = if (matchedBookCount > 0) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        label = "category_rule_match_preview_ticker",
-                    )
-                    Text(
-                        text = stringResource(R.string.bookshelf_category_rule_live_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
+        AperireTickerText(
+            text = title,
+            numericAnchor = matchedBookCount.toDouble(),
+            label = "category_rule_match_preview_ticker",
+        )
     }
 }
 

@@ -49,8 +49,8 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
+import com.dollchestra.aperire.ui.designsystem.theme.RoundedUiFont
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -83,8 +83,8 @@ private object AboutSheetDefaults {
 
     val HorizontalPadding = 20.dp
     val BottomPadding = 20.dp
-    val ReleaseCardShape = RoundedCornerShape(20.dp)
-    val NotesCardShape = RoundedCornerShape(18.dp)
+    val ReleaseCardShape = RoundedCornerShape(16.dp)
+    val NotesCardShape = RoundedCornerShape(16.dp)
     val ButtonIconSize = 18.dp
     val ProgressDeterminateWavelength = 36.dp
     val ProgressDeterminateWaveSpeed = 16.dp
@@ -611,7 +611,7 @@ internal fun AboutLegalDocumentSheet(
                                 Text(
                                     text = state.data,
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = RoundedUiFont,
                                         lineHeight = 19.sp,
                                     ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1022,7 +1022,7 @@ private fun buildMarkdownInlineText(
                 append(codeText)
                 addStyle(
                     SpanStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = RoundedUiFont,
                         background = codeBackground,
                         fontSize = 12.sp,
                     ),

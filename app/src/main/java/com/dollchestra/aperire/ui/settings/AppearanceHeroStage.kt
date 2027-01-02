@@ -1,14 +1,11 @@
 package com.dollchestra.aperire.ui.settings
 
 import android.content.res.Configuration
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,12 +13,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -29,11 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,29 +37,18 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
-import com.dollchestra.aperire.ui.components.icon
-import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.components.DarkModeButtonGroup
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
-import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
-import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
-import com.dollchestra.aperire.ui.designsystem.theme.LocalThemeRevealController
-import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
-import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
-import kotlin.math.roundToInt
 
 // region 1. 入口与常量契约
 
@@ -99,26 +78,12 @@ private object AppearanceHeroDefaults {
     val ListCardCorner = 12.dp
     const val LIST_CARD_COUNT = 3
 
-    val FloatingDockHeight = 30.dp
-    val FloatingDockBottomPadding = 11.dp
-    val FloatingDockGap = 8.dp
-    val FloatingDockInnerPadding = 3.5.dp
-    val FloatingDockActiveTabHeight = 22.dp
-    val FloatingDockTabIconSize = 12.dp
-    val FloatingDockSearchIconSize = 13.dp
-    val FloatingDockActiveLabelWidth = 16.dp
-    val FloatingDockActiveLabelHeight = 3.5.dp
-    val FloatingDockFadeHeight = 44.dp
-    val FloatingDockHairlineWidth = 0.5.dp
-    const val FLOATING_DOCK_HAIRLINE_ALPHA = 0.35f
+    val NavBarIconSize = 12.dp
+    val NavBarFadeHeight = 44.dp
 
     val MockupToModeDockGap = 14.dp
-    val ModeDockHeight = 44.dp
-    val ModeDockInnerPadding = 4.dp
-    val ModeIconSize = 18.dp
-    const val REVEAL_SLIDE_START = 0.3f
 
-    val CategoryInactiveWidthsDp = floatArrayOf(24f, 30f, 20f)
+    val CategoryWidthsDp = floatArrayOf(18f, 24f, 30f, 20f)
     val GridProgressValues = floatArrayOf(0.72f, 0.38f, 0.91f)
     val GridTitleFractions = floatArrayOf(0.86f, 0.70f, 0.90f)
     val GridAuthorFractions = floatArrayOf(0.56f, 0.44f, 0.52f)
@@ -142,126 +107,11 @@ internal fun AppearanceHeroForeground(
 
         Spacer(modifier = Modifier.height(AppearanceHeroDefaults.MockupToModeDockGap))
 
-        ThemeModeCapsuleDock(
+        DarkModeButtonGroup(
             selectedMode = selectedDarkMode,
             onSelectMode = onSelectDarkMode,
             modifier = Modifier.fillMaxWidth(),
         )
-    }
-}
-
-// endregion
-
-// region 2. 主题明暗滑动胶囊
-
-@Composable
-private fun ThemeModeCapsuleDock(
-    selectedMode: DarkModePreference,
-    onSelectMode: (DarkModePreference) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val haptics = AperireHaptics.current
-    val modes = DarkModePreference.entries
-    val selectedIndex = modes.indexOf(selectedMode).coerceAtLeast(0)
-    var lastCommittedIndex by remember { mutableIntStateOf(selectedIndex) }
-    val animatedIndexState = animateFloatAsState(
-        targetValue = selectedIndex.toFloat(),
-        animationSpec = MotionTokens.SnappyNoBounceFloat,
-        label = "hero_mode_indicator_index",
-    )
-    val revealController = LocalThemeRevealController.current
-    LaunchedEffect(revealController, revealController?.isRevealing) {
-        if (revealController?.isRevealing != true) {
-            lastCommittedIndex = selectedIndex
-        }
-    }
-
-    BoxWithConstraints(
-        modifier = modifier
-            .height(AppearanceHeroDefaults.ModeDockHeight)
-            .clip(CircleShape)
-            .background(scheme.surfaceBright)
-            .padding(AppearanceHeroDefaults.ModeDockInnerPadding)
-            .selectableGroup(),
-    ) {
-        val density = LocalDensity.current
-        val innerWidthPx = with(density) { maxWidth.toPx() }
-        val slotWidth = maxWidth / modes.size
-        val slotWidthPx = innerWidthPx / modes.size
-
-        Box(
-            modifier = Modifier
-                .offset {
-                    val displayIndex = if (revealController?.isRevealing == true) {
-                        val progress = revealController.revealProgress
-                        val start = AppearanceHeroDefaults.REVEAL_SLIDE_START
-                        val slideFraction = ((progress - start) / (1f - start)).coerceIn(0f, 1f)
-                        val eased = 1f - (1f - slideFraction) * (1f - slideFraction) * (1f - slideFraction)
-                        lastCommittedIndex + (selectedIndex - lastCommittedIndex) * eased
-                    } else {
-                        animatedIndexState.value
-                    }
-                    IntOffset(
-                        x = (displayIndex * slotWidthPx).roundToInt(),
-                        y = 0,
-                    )
-                }
-                .width(slotWidth)
-                .fillMaxHeight()
-                .clip(CircleShape)
-                .background(scheme.primary),
-        )
-
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            modes.forEach { mode ->
-                val isSelected = mode == selectedMode
-                val contentColor by animateColorAsState(
-                    targetValue = if (isSelected) scheme.onPrimary else scheme.onSurfaceVariant,
-                    animationSpec = MotionTokens.smoothPlacement(),
-                    label = "hero_mode_content_color_${mode.name}",
-                )
-
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .selectable(
-                            selected = isSelected,
-                            role = Role.Tab,
-                            onClick = {
-                                if (!isSelected) {
-                                    haptics.click()
-                                    onSelectMode(mode)
-                                }
-                            },
-                        )
-                        .padding(horizontal = 6.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = mode.icon,
-                        contentDescription = null,
-                        tint = contentColor,
-                        modifier = Modifier.size(AppearanceHeroDefaults.ModeIconSize),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(mode.labelRes),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = contentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -321,14 +171,13 @@ private fun AperirePhoneMockupCard(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(AppearanceHeroDefaults.FloatingDockFadeHeight)
+                    .height(AppearanceHeroDefaults.NavBarFadeHeight)
                     .background(bottomFadeBrush),
             )
 
-            PreviewFloatingNavDock(
+            PreviewMainNavigationBar(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = AppearanceHeroDefaults.FloatingDockBottomPadding),
+                    .align(Alignment.BottomCenter),
             )
         }
     }
@@ -357,6 +206,12 @@ private fun PreviewBookshelfTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
+                imageVector = AperireIcons.Search,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(AppearanceHeroDefaults.TopBarActionIconSize),
+            )
+            Icon(
                 imageVector = AperireIcons.Sort,
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant,
@@ -380,41 +235,19 @@ private fun PreviewCategoryFloatingDock(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(AppearanceHeroDefaults.CategoryDockHeight)
-            .clip(CircleShape)
-            .background(scheme.surfaceContainerHighest),
+            .height(AppearanceHeroDefaults.CategoryDockHeight),
     ) {
-        val inset = 3.dp.toPx()
-        val pillHeight = (size.height - inset * 2f).coerceAtLeast(1f)
-        val activeWidth = 44.dp.toPx().coerceAtMost(size.width * 0.4f)
-        drawRoundRect(
-            color = scheme.primaryContainer,
-            topLeft = Offset(inset, inset),
-            size = Size(activeWidth, pillHeight),
-            cornerRadius = CornerRadius(pillHeight * 0.5f, pillHeight * 0.5f),
-        )
-
-        val labelH = 3.6.dp.toPx()
-        val labelTop = (size.height - labelH) * 0.5f
-        val activeBarLeft = inset + 8.dp.toPx()
-        val activeBarW = 18.dp.toPx()
-        drawPillBar(labelTop, activeBarW, labelH, scheme.onPrimaryContainer, left = activeBarLeft)
-        drawPillBar(
-            top = labelTop + 0.3.dp.toPx(),
-            width = 5.5.dp.toPx(),
-            height = labelH - 0.6.dp.toPx(),
-            color = scheme.onPrimaryContainer.copy(alpha = 0.55f),
-            left = activeBarLeft + activeBarW + 3.5.dp.toPx(),
-        )
-
-        var cursorX = inset + activeWidth + 11.dp.toPx()
-        val inactiveColor = scheme.onSurfaceVariant.copy(alpha = 0.42f)
-        val gap = 11.dp.toPx()
-        AppearanceHeroDefaults.CategoryInactiveWidthsDp.forEach { widthDp ->
-            val barW = widthDp.dp.toPx()
-            if (cursorX + barW <= size.width - inset * 2f) {
-                drawPillBar(labelTop, barW, labelH, inactiveColor, left = cursorX)
-                cursorX += barW + gap
+        val widths = AppearanceHeroDefaults.CategoryWidthsDp
+        val slotWidth = size.width / widths.size
+        val labelHeight = 3.6.dp.toPx()
+        widths.forEachIndexed { index, widthDp ->
+            val width = minOf(widthDp.dp.toPx(), slotWidth * 0.7f)
+            val left = (index + 0.5f) * slotWidth - width / 2f
+            val color = if (index == 0) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.42f)
+            drawPillBar((size.height - labelHeight) / 2f, width, labelHeight, color, left = left)
+            if (index == 0) {
+                val thickness = 1.5.dp.toPx()
+                drawPillBar(size.height - thickness, width, thickness, scheme.primary, left = left)
             }
         }
     }
@@ -585,95 +418,25 @@ private fun PreviewBookshelfGridAndListCanvas(
 }
 
 @Composable
-private fun PreviewFloatingNavDock(
+private fun PreviewMainNavigationBar(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val hairlineColor = scheme.outlineVariant.copy(alpha = AppearanceHeroDefaults.FLOATING_DOCK_HAIRLINE_ALPHA)
-
     Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(AppearanceHeroDefaults.FloatingDockGap),
-        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.fillMaxWidth().background(scheme.surfaceContainer).padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        Surface(
-            shape = CircleShape,
-            color = scheme.surfaceContainerHighest,
-            modifier = Modifier
-                .height(AppearanceHeroDefaults.FloatingDockHeight)
-                .aperireDropShadow(shape = CircleShape, level = AperireShadowLevel.Panel)
-                .border(AppearanceHeroDefaults.FloatingDockHairlineWidth, hairlineColor, CircleShape),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = AppearanceHeroDefaults.FloatingDockInnerPadding),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .height(AppearanceHeroDefaults.FloatingDockActiveTabHeight)
-                        .clip(CircleShape)
-                        .background(scheme.secondaryContainer)
-                        .padding(horizontal = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = AperireIcons.MenuBook,
-                        contentDescription = null,
-                        tint = scheme.onSecondaryContainer,
-                        modifier = Modifier.size(AppearanceHeroDefaults.FloatingDockTabIconSize),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(AppearanceHeroDefaults.FloatingDockActiveLabelWidth)
-                            .height(AppearanceHeroDefaults.FloatingDockActiveLabelHeight)
-                            .clip(CircleShape)
-                            .background(scheme.onSecondaryContainer),
-                    )
-                }
-
+        listOf(AperireIcons.MenuBookFilled, AperireIcons.History, AperireIcons.Settings).forEachIndexed { index, icon ->
+            val color = if (index == 0) scheme.onSecondaryContainer else scheme.onSurfaceVariant
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Box(
+                    modifier = Modifier.width(32.dp).height(16.dp)
+                        .then(if (index == 0) Modifier.background(scheme.secondaryContainer, CircleShape) else Modifier),
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(AppearanceHeroDefaults.FloatingDockActiveTabHeight),
                 ) {
-                    Icon(
-                        imageVector = AperireIcons.History,
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(AppearanceHeroDefaults.FloatingDockTabIconSize),
-                    )
+                    Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(AppearanceHeroDefaults.NavBarIconSize))
                 }
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(AppearanceHeroDefaults.FloatingDockActiveTabHeight),
-                ) {
-                    Icon(
-                        imageVector = AperireIcons.Settings,
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(AppearanceHeroDefaults.FloatingDockTabIconSize),
-                    )
-                }
-            }
-        }
-
-        Surface(
-            shape = CircleShape,
-            color = scheme.surfaceContainerHighest,
-            modifier = Modifier
-                .size(AppearanceHeroDefaults.FloatingDockHeight)
-                .aperireDropShadow(shape = CircleShape, level = AperireShadowLevel.Panel)
-                .border(AppearanceHeroDefaults.FloatingDockHairlineWidth, hairlineColor, CircleShape),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = AperireIcons.Search,
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(AppearanceHeroDefaults.FloatingDockSearchIconSize),
-                )
+                Box(Modifier.width(16.dp).height(3.dp).background(color, CircleShape))
             }
         }
     }

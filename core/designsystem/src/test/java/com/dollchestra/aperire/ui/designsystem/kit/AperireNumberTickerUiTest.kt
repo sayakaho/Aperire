@@ -56,6 +56,35 @@ class AperireNumberTickerUiTest {
     val composeRule = createComposeRule()
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun centeredSliderValuesRenderDigitsAndUnitsInsideTheirBounds() {
+        val labels = listOf("900", "1.65x", "12 dp", "0.0 sp")
+        composeRule.setContent {
+            AperireTheme {
+                Column {
+                    labels.forEach { label ->
+                        AperireTickerText(
+                            text = label,
+                            modifier = Modifier.testTag(label),
+                            horizontalArrangement = Arrangement.Center,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+        labels.forEach { label ->
+            val image = composeRule.onNodeWithTag(label).captureToImage().asAndroidBitmap()
+            val half = image.width / 2
+            for (left in listOf(0, half)) {
+                val part = android.graphics.Bitmap.createBitmap(image, left, 0, half, image.height)
+                assertTrue("Missing text in $label at x=$left", rowInkCounts(part).sum() > 0)
+            }
+        }
+    }
+
+    @Test
     fun incrementSingleDigit_onlyChangedPlaceRollsWhileUnchangedDigitsStayStill() {
         var controller: TickerRunController? = null
         composeRule.setContent {
@@ -621,6 +650,6 @@ class AperireNumberTickerUiTest {
                 if (y > maxY) maxY = y
             }
         }
-        return counts.copyOfRange(minY, maxY + 1)
+        return if (maxY < minY) IntArray(0) else counts.copyOfRange(minY, maxY + 1)
     }
 }

@@ -106,7 +106,7 @@ class ReadingSettingsTest {
         assertEquals(56f, settings.verticalPagePaddingBottomDp)
         assertEquals(16f, settings.verticalPagePaddingLeftDp)
         assertEquals(16f, settings.verticalPagePaddingRightDp)
-        assertEquals("wheat", settings.selectedThemeId)
+        assertEquals(ReadingSettings.MONET_THEME_ID, settings.selectedThemeId)
         assertTrue(settings.customThemes.isEmpty())
         assertEquals(com.dollchestra.aperire.domain.system.DarkModePreference.System, settings.themeMode)
     }
@@ -160,7 +160,7 @@ class ReadingSettingsTest {
             ),
             PageTurnAnimation.entries
         )
-        assertFalse(PageTurnAnimation.Slide.usesNativeSnapshot)
+        assertTrue(PageTurnAnimation.Slide.usesNativeSnapshot)
         assertTrue(PageTurnAnimation.Cover.usesNativeSnapshot)
         assertTrue(PageTurnAnimation.Fade.usesNativeSnapshot)
         assertTrue(PageTurnAnimation.Curl.usesNativeSnapshot)

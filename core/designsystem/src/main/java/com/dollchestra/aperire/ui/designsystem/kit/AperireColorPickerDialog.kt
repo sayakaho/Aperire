@@ -21,8 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
@@ -53,7 +51,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
+import com.dollchestra.aperire.ui.designsystem.theme.RoundedUiFont
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -64,6 +62,7 @@ import com.dollchestra.aperire.core.designsystem.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.DialogShape
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
@@ -92,7 +91,7 @@ fun AperireColorPickerDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            shape = ExpressiveShapes.extraLarge,
+            shape = DialogShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
             modifier = modifier
@@ -472,33 +471,19 @@ private fun SliderRowLayout(
 
 @Composable
 private fun HexInputField(state: ColorPickerState) {
-    OutlinedTextField(
+    AperireTextField(
         value = state.displayedHexDigits,
         onValueChange = state::updateHexInput,
-        label = { Text("#RRGGBB") },
-        prefix = {
-            Text(
-                text = "#",
-                style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-            )
-        },
+        label = "#RRGGBB",
         isError = state.isHexError,
-        singleLine = true,
-        textStyle = TextStyle(
-            fontFamily = FontFamily.Monospace,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-        ),
-        shape = ExpressiveShapes.medium,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.4f),
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.25f),
+        options = AperireTextFieldOptions(
+            prefix = "#",
+            showClearButton = false,
+            textStyle = TextStyle(
+                fontFamily = RoundedUiFont,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+            ),
         ),
         modifier = Modifier.fillMaxWidth(),
     )
@@ -585,7 +570,7 @@ internal fun hsvToColor(hue: Float, saturation: Float, value: Float): Color {
 private fun ColorPickerPreviewHost(hue: Float, saturation: Float, value: Float) {
     val state = remember { ColorPickerState(hue, saturation, value) }
     Surface(
-        shape = ExpressiveShapes.extraLarge,
+        shape = DialogShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.padding(16.dp),
     ) {

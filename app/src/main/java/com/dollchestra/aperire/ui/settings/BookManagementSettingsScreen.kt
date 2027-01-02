@@ -178,7 +178,7 @@ fun BookManagementSettingsContent(
             verticalArrangement = Arrangement.Top,
             modifier = Modifier.fillMaxSize(),
         ) {
-            listSections {
+            listSections(settings = true) {
                 section(
                     keyPrefix = "scan_dirs",
                     titleRes = R.string.book_management_section_scan_dirs,

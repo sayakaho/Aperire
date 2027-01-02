@@ -142,9 +142,12 @@ import com.dollchestra.aperire.ui.designsystem.kit.rememberAnimatedListItemShape
 import com.dollchestra.aperire.ui.designsystem.kit.rememberLazyListFastScrollState
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.HoverStateLayerShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.aperireAnimateItem
+import com.dollchestra.aperire.ui.designsystem.theme.hapticCheckedChange
+import com.dollchestra.aperire.ui.designsystem.theme.hapticClick
 import com.dollchestra.aperire.ui.navigation.findActivity
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -692,7 +695,6 @@ private fun ImportSourceMenuButton(
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val haptics = AperireHaptics.current
     val arrowRotationState = animateFloatAsState(
         targetValue = if (menuExpanded) 180f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -701,10 +703,7 @@ private fun ImportSourceMenuButton(
 
     Box(modifier = modifier) {
         TextButton(
-            onClick = {
-                haptics.click()
-                menuExpanded = !menuExpanded
-            },
+            onClick = hapticClick { menuExpanded = !menuExpanded },
             enabled = enabled,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
         ) {
@@ -1103,7 +1102,7 @@ private fun ImportCandidateTopHeader(
 
         if (isCloudScanning) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1128,7 +1127,7 @@ private fun ImportCandidateTopHeader(
 
         if (hasPendingDriveAuth) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1161,7 +1160,7 @@ private fun ImportCandidateTopHeader(
 
         if (cloudScanErrors.isNotEmpty()) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1324,6 +1323,7 @@ private fun ImportFolderHeaderItem(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(IMPORT_LEADING_SLOT_SIZE)
+                    .clip(HoverStateLayerShape)
                     .clickable(
                         enabled = canToggle,
                         role = Role.Checkbox,
@@ -1788,8 +1788,6 @@ private fun ImportSplitButton(
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val haptics = AperireHaptics.current
-
     val arrowRotationState = animateFloatAsState(
         targetValue = if (menuExpanded) 180f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -1821,10 +1819,7 @@ private fun ImportSplitButton(
         trailingButton = {
             SplitButtonDefaults.TrailingButton(
                 checked = menuExpanded,
-                onCheckedChange = {
-                    haptics.click()
-                    menuExpanded = !menuExpanded
-                }
+                onCheckedChange = hapticCheckedChange { menuExpanded = it }
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

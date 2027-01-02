@@ -42,7 +42,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -106,6 +105,7 @@ import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
 import com.dollchestra.aperire.domain.reader.WritingMode
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.designsystem.kit.AperireIconButton
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireButtonGroup
@@ -122,7 +122,9 @@ import com.dollchestra.aperire.ui.designsystem.kit.fadeDuringSliderPeek
 import com.dollchestra.aperire.ui.designsystem.kit.listSections
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.HoverStateLayerShape
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.hapticClick
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -225,7 +227,7 @@ internal fun ControlsSettingsContent(
         verticalArrangement = Arrangement.Top,
         modifier = modifier.fillMaxSize()
     ) {
-        listSections {
+        listSections(settings = true) {
             // --- 翻页方式与排版动效 ---
             section(
                 keyPrefix = "page_mode",
@@ -267,7 +269,7 @@ internal fun ControlsSettingsContent(
                         when (mode) {
                             PageMode.Paged -> {
                                 Column(
-                                    verticalArrangement = Arrangement.spacedBy(AperireListSpacing.BlockGap),
+                                    verticalArrangement = Arrangement.spacedBy(AperireListSpacing.SettingsGroupGap),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     val pageTurnAnimation = rememberSetting(settingsProvider) { it.pageTurnAnimation }
@@ -426,7 +428,7 @@ internal fun ControlsSettingsContent(
                     expanded = tapSidesToTurn,
                 ) {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(AperireListSpacing.BlockGap),
+                        verticalArrangement = Arrangement.spacedBy(AperireListSpacing.SettingsGroupGap),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         val previewConfig = rememberSetting(settingsProvider) { it.toTapZonePreviewConfig() }
@@ -709,7 +711,7 @@ private fun PageTurnAnimationCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tileShape = RoundedCornerShape(12.dp)
+    val tileShape = RoundedCornerShape(16.dp)
     val borderColor = if (isSelected) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -1053,7 +1055,7 @@ private fun TapZoneCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tileShape = RoundedCornerShape(12.dp)
+    val tileShape = RoundedCornerShape(16.dp)
     val borderColor = if (isSelected) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -1727,13 +1729,12 @@ internal fun CustomTapGridEditorContent(
         )
         selectedIndices = nextSelection
         primarySelectedIndex = nextPrimary
-        haptics.click()
     }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         GridEditorHeaderRow(
             isResetEnabled = isModified,
@@ -1803,7 +1804,6 @@ internal fun CustomTapGridEditorContent(
                             isMultiSelectMode = true
                             selectedIndices = selectedIndices + index
                             primarySelectedIndex = index
-                            haptics.longPress()
                         },
                     )
 
@@ -1897,11 +1897,9 @@ internal fun CustomTapGridEditorContent(
                     isMultiSelectMode = isMultiSelectMode,
                     onEnterMultiSelect = {
                         isMultiSelectMode = true
-                        haptics.click()
                     },
                     onSelectAll = {
                         selectedIndices = (0..8).toSet()
-                        haptics.click()
                     },
                     onExitMultiSelect = {
                         isMultiSelectMode = false
@@ -1921,7 +1919,6 @@ internal fun CustomTapGridEditorContent(
                                 }
                             }
                         }
-                        haptics.click()
                     },
                 )
             }
@@ -1980,7 +1977,6 @@ private fun GridEditorHeaderRow(
     onBack: (() -> Unit)?,
     onReset: () -> Unit,
 ) {
-    val haptics = AperireHaptics.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1989,11 +1985,8 @@ private fun GridEditorHeaderRow(
         verticalAlignment = Alignment.Top,
     ) {
         if (onBack != null) {
-            IconButton(
-                onClick = {
-                    haptics.click()
-                    onBack()
-                },
+            AperireIconButton(
+                onClick = onBack,
                 modifier = Modifier.size(40.dp),
             ) {
                 Icon(
@@ -2105,7 +2098,7 @@ private fun GridSelectionActionHeader(
                     SelectionHeaderPillButton(
                         text = stringResource(R.string.reader_settings_tap_zone_select_all),
                         highlighted = false,
-                        onClick = onSelectAll,
+                        onClick = hapticClick(onSelectAll),
                     )
                 }
                 SelectionHeaderPillButton(
@@ -2117,7 +2110,7 @@ private fun GridSelectionActionHeader(
                 SelectionHeaderPillButton(
                     text = stringResource(R.string.reader_settings_tap_zone_multi_select),
                     highlighted = false,
-                    onClick = onEnterMultiSelect,
+                    onClick = hapticClick(onEnterMultiSelect),
                 )
             }
         }
@@ -2154,7 +2147,7 @@ private fun GridActionTileMatrix(
 @Composable
 private fun GridOverrideHintBanner() {
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -2272,7 +2265,7 @@ private fun CustomTapActionTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tileShape = RoundedCornerShape(12.dp)
+    val tileShape = RoundedCornerShape(16.dp)
     val accent = tapActionAccentColor(action)
     val containerColor = if (isSelected) {
         when (action) {
@@ -2310,7 +2303,7 @@ private fun CustomTapActionTile(
                 role = Role.RadioButton
                 selected = isSelected
             }
-            .clickable(onClick = onClick),
+            .clickable(onClick = hapticClick(onClick)),
     ) {
         Column(
             modifier = Modifier
@@ -2395,8 +2388,9 @@ private fun TapZoneCell(
                 width = 0.5.dp,
                 color = colors.outlineVariant.copy(alpha = 0.35f),
             )
+            .clip(HoverStateLayerShape)
             .combinedClickable(
-                onClick = onClick,
+                onClick = hapticClick(onClick),
                 onLongClick = onLongClick,
             )
             .padding(4.dp),

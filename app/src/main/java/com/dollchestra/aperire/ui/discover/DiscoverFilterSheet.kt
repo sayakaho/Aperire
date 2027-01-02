@@ -29,7 +29,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.dollchestra.aperire.ui.designsystem.kit.AperireSearchField
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTextField
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTextFieldOptions
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,10 +74,12 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireSectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListGroup
 import com.dollchestra.aperire.ui.designsystem.kit.AperireNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSwitchItem
-import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.DialogShape
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
+import com.dollchestra.aperire.ui.designsystem.theme.HoverStateLayerShape
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.hapticToggle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -593,38 +597,11 @@ private fun DiscoverFilterSubPickerPage(
             }
         }
 
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            singleLine = true,
-            shape = PillShape,
-            leadingIcon = {
-                Icon(
-                    imageVector = AperireIcons.Search,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-            },
-            trailingIcon = if (searchQuery.isNotEmpty()) {
-                {
-                    IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            imageVector = AperireIcons.Close,
-                            contentDescription = stringResource(R.string.discover_filter_clear),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            } else {
-                null
-            },
-            placeholder = {
-                Text(
-                    text = stringResource(R.string.discover_filter_search_options),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
+        AperireSearchField(
+            query = searchQuery,
+            onQueryChange = { searchQuery = it },
+            placeholder = stringResource(R.string.discover_filter_search_options),
+            clearContentDescription = stringResource(R.string.discover_filter_clear),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 10.dp),
@@ -763,7 +740,6 @@ private fun SubPickerOptionGroupBlock(
     draft: FilterValueMap,
     onUpdateDraft: (FilterValueMap) -> Unit,
 ) {
-    val haptics = AperireHaptics.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (optionGroup.label.isNotBlank()) {
             AperireSectionHeader(title = optionGroup.label)
@@ -796,9 +772,6 @@ private fun SubPickerOptionGroupBlock(
                             isExcluded = option.value in excluded,
                             supportsExclude = spec.supportsExclude,
                             onClick = {
-                                val isInc = option.value in included
-                                val isExc = option.value in excluded
-                                haptics.toggle(!isInc && !isExc)
                                 val (nextInc, nextExc) = nextTriStateSelection(
                                     value = option.value,
                                     included = included,
@@ -851,7 +824,6 @@ private fun InlineMultiFilterBlock(
     excluded: List<String>,
     onChange: (included: List<String>, excluded: List<String>) -> Unit,
 ) {
-    val haptics = AperireHaptics.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         AperireSectionHeader(title = spec.label)
         if (spec.supportsExclude) {
@@ -875,7 +847,6 @@ private fun InlineMultiFilterBlock(
                     isExcluded = isExc,
                     supportsExclude = spec.supportsExclude,
                     onClick = {
-                        haptics.toggle(!isInc && !isExc)
                         val (nextInc, nextExc) = nextTriStateSelection(
                             value = option.value,
                             included = included,
@@ -907,7 +878,7 @@ private fun TriStateOptionChip(
             border = BorderStroke(1.dp, colors.error.copy(alpha = 0.4f)),
             modifier = Modifier
                 .clip(PillShape)
-                .clickable(onClick = onClick),
+                .clickable(onClick = hapticToggle(isExcluded, onClick)),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -999,7 +970,7 @@ private fun RangeFilterFieldBlock(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                OutlinedTextField(
+                AperireTextField(
                     value = customMinText,
                     onValueChange = { raw ->
                         val digits = raw.filter(Char::isDigit).take(10)
@@ -1010,17 +981,12 @@ private fun RangeFilterFieldBlock(
                             else RangeFilterValue(preset = null, min = minVal, max = currentMax),
                         )
                     },
-                    singleLine = true,
-                    shape = ExpressiveShapes.medium,
+                    placeholder = spec.minPlaceholder ?: stringResource(R.string.discover_filter_min),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    placeholder = {
-                        Text(
-                            text = spec.minPlaceholder ?: stringResource(R.string.discover_filter_min),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    suffix = spec.unit?.let { u -> { Text(u, style = MaterialTheme.typography.labelMedium) } },
+                    options = AperireTextFieldOptions(
+                        showClearButton = false,
+                        suffix = spec.unit,
+                    ),
                     modifier = Modifier.weight(1f),
                 )
                 Text(
@@ -1028,7 +994,7 @@ private fun RangeFilterFieldBlock(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedTextField(
+                AperireTextField(
                     value = customMaxText,
                     onValueChange = { raw ->
                         val digits = raw.filter(Char::isDigit).take(10)
@@ -1039,17 +1005,12 @@ private fun RangeFilterFieldBlock(
                             else RangeFilterValue(preset = null, min = currentMin, max = maxVal),
                         )
                     },
-                    singleLine = true,
-                    shape = ExpressiveShapes.medium,
+                    placeholder = spec.maxPlaceholder ?: stringResource(R.string.discover_filter_max),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    placeholder = {
-                        Text(
-                            text = spec.maxPlaceholder ?: stringResource(R.string.discover_filter_max),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    suffix = spec.unit?.let { u -> { Text(u, style = MaterialTheme.typography.labelMedium) } },
+                    options = AperireTextFieldOptions(
+                        showClearButton = false,
+                        suffix = spec.unit,
+                    ),
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -1139,6 +1100,7 @@ private fun DateRangeFilterFieldBlock(
         val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
         DatePickerDialog(
             onDismissRequest = { pickingBoundary = null },
+            shape = DialogShape,
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -1219,6 +1181,7 @@ private fun DateBoundaryButton(
                     tint = colors.onPrimaryContainer,
                     modifier = Modifier
                         .size(16.dp)
+                        .clip(HoverStateLayerShape)
                         .clickable(onClick = onClear),
                 )
             }
@@ -1234,27 +1197,13 @@ private fun TextFilterFieldBlock(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         AperireSectionHeader(title = spec.label)
-        OutlinedTextField(
+        AperireTextField(
             value = value,
             onValueChange = onValueChange,
-            singleLine = true,
-            shape = ExpressiveShapes.medium,
-            trailingIcon = if (value.isNotEmpty()) {
-                {
-                    IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            imageVector = AperireIcons.Close,
-                            contentDescription = stringResource(R.string.discover_filter_clear),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            } else {
-                null
-            },
-            placeholder = spec.placeholder?.let { placeholder ->
-                { Text(text = placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            },
+            placeholder = spec.placeholder,
+            options = AperireTextFieldOptions(
+                clearContentDescription = stringResource(R.string.discover_filter_clear),
+            ),
             modifier = Modifier.fillMaxWidth(),
         )
     }

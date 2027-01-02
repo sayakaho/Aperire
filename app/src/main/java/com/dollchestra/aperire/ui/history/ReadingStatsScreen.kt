@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -58,7 +57,6 @@ import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
-import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayout
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
@@ -72,6 +70,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.AperireButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.hapticClick
 import java.time.LocalDate
 import kotlin.math.roundToInt
 import com.dollchestra.aperire.ui.library.labelRes
@@ -339,6 +338,7 @@ fun ReadingStatsContent(
         AperireConfirmDialog(
             title = stringResource(R.string.book_purge_confirm_title),
             message = stringResource(R.string.book_purge_confirm_msg, targetBook.title),
+            icon = AperireIcons.DeleteForever,
             isDestructive = true,
             confirmText = stringResource(R.string.book_purge_record_action),
             onConfirm = {
@@ -747,14 +747,8 @@ private fun BookOverviewCard(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val haptics = AperireHaptics.current
     Surface(
-        onClick = {
-            if (onClick != null) {
-                haptics.click()
-                onClick()
-            }
-        },
+        onClick = hapticClick(onClick),
         enabled = onClick != null,
         shape = CardShape,
         color = colorScheme.surfaceContainerHigh,
@@ -792,7 +786,7 @@ private fun BookOverviewCard(
             }
             AperireNumberTicker(
                 value = count,
-                style = MaterialTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Serif),
+                style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 color = colorScheme.onSurface,
             )

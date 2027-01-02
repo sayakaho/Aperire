@@ -66,10 +66,10 @@ import com.dollchestra.aperire.domain.reader.SideEdgeSlot
 import com.dollchestra.aperire.ui.designsystem.kit.AperireNumberTicker
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuTheme
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSelectableMenuItem
-import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
+import com.dollchestra.aperire.ui.designsystem.theme.hapticToggle
 import com.dollchestra.aperire.ui.reader.engine.ReportSnapshotObstruction
 import kotlin.math.roundToInt
 
@@ -84,7 +84,7 @@ private val TRAIL_DOT_STEP = 7.dp
 private val MENU_MIN_WIDTH = 220.dp
 private val MENU_MAX_WIDTH = 280.dp
 private val MENU_MAX_HEIGHT = 360.dp
-private val MENU_SHAPE = RoundedCornerShape(24.dp)
+private val MENU_SHAPE = RoundedCornerShape(16.dp)
 private val TRAIL_DOT_RADII = arrayOf(1.85.dp, 1.65.dp, 1.45.dp, 1.3.dp, 1.15.dp)
 private val TRAIL_DOT_ALPHAS = floatArrayOf(0.56f, 0.44f, 0.36f, 0.28f, 0.24f)
 
@@ -107,7 +107,6 @@ fun ReaderJumpTrailOverlay(
     side: SideEdgeSlot = SideEdgeSlot.Right,
     verticalBias: Float = SideEdgeTokens.TRACK_VERTICAL_BIAS
 ) {
-    val haptics = AperireHaptics.current
     val isRight = side == SideEdgeSlot.Right
     val edgeInset = ReaderEdgeRailMath.computeEdgeMarginInsetDp(edgeMarginDp).dp
     val railAlignment = BiasAlignment(
@@ -181,10 +180,7 @@ fun ReaderJumpTrailOverlay(
                 isRight = isRight,
                 indicatorColor = indicatorColor,
                 menuExpanded = menuExpanded,
-                onToggleMenu = {
-                    haptics.toggle(!menuExpanded)
-                    onToggleMenu()
-                }
+                onToggleMenu = hapticToggle(menuExpanded, onToggleMenu)
             )
         }
     }

@@ -66,15 +66,17 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireAdaptiveSheetEdge
 import com.dollchestra.aperire.ui.designsystem.kit.AperireButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.AperireButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDirectionalSwitchContent
+import com.dollchestra.aperire.ui.designsystem.kit.AperireIconButton
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
+import com.dollchestra.aperire.ui.designsystem.kit.AperireSearchField
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSheetDrillDownHost
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSwitchTransition
 import com.dollchestra.aperire.ui.designsystem.kit.defaultListContainerColor
-import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSkeletonBox
 import com.dollchestra.aperire.ui.designsystem.kit.rememberAperireShimmerPhase
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.hapticClick
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -84,7 +86,7 @@ import kotlinx.coroutines.launch
 private const val SKELETON_ITEM_COUNT = 6
 
 private val COVER_GRID_MIN_CELL_SIZE = 104.dp
-private val COVER_CARD_SHAPE = RoundedCornerShape(12.dp)
+private val COVER_CARD_SHAPE = RoundedCornerShape(16.dp)
 private val COVER_PREVIEW_SHAPE = RoundedCornerShape(14.dp)
 private val COVER_HEADER_MIN_HEIGHT = 40.dp
 private val COVER_ACTION_BUTTON_HEIGHT = 48.dp
@@ -326,12 +328,12 @@ private fun CoverGalleryPage(
             onRestoreOriginalCover = onRestoreOriginalCover,
         )
 
-        RemoteLookupSearchBar(
+        AperireSearchField(
             query = session.searchQuery,
+            onQueryChange = { session.searchQuery = it },
             placeholder = stringResource(R.string.reader_cover_search_placeholder),
             clearContentDescription = stringResource(R.string.reader_search_clear),
             enabled = !isApplyingCover,
-            onQueryChange = { session.searchQuery = it },
             onSubmit = {
                 keyboardController?.hide()
                 session.triggerSearch(session.searchQuery, session.selectedSource, forceRefresh = true)
@@ -395,7 +397,6 @@ private fun CoverGalleryHeader(
     onRestoreOriginalCover: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = AperireHaptics.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -413,11 +414,8 @@ private fun CoverGalleryHeader(
             modifier = Modifier.weight(1f),
         )
 
-        IconButton(
-            onClick = {
-                haptics.click()
-                onPickLocalImage()
-            },
+        AperireIconButton(
+            onClick = onPickLocalImage,
             enabled = enabled,
             modifier = Modifier.size(40.dp),
         ) {
@@ -430,11 +428,8 @@ private fun CoverGalleryHeader(
         }
 
         if (canRestore) {
-            IconButton(
-                onClick = {
-                    haptics.click()
-                    onRestoreOriginalCover()
-                },
+            AperireIconButton(
+                onClick = onRestoreOriginalCover,
                 enabled = enabled,
                 modifier = Modifier.size(40.dp),
             ) {
@@ -545,17 +540,13 @@ private fun CoverGalleryCandidateTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = AperireHaptics.current
 
     Column(
         verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = modifier
             .fillMaxWidth()
             .clip(COVER_CARD_SHAPE)
-            .clickable(enabled = enabled) {
-                haptics.click()
-                onClick()
-            },
+            .clickable(enabled = enabled, onClick = hapticClick(onClick)),
     ) {
         Box(
             modifier = Modifier
@@ -621,7 +612,6 @@ private fun CoverPreviewPage(
     modifier: Modifier = Modifier,
 ) {
     val candidate = session.inspectingCandidate ?: return
-    val haptics = AperireHaptics.current
     var intrinsicDimensions by remember(candidate.fullImageUrl) {
         mutableStateOf<Pair<Int, Int>?>(null)
     }
@@ -694,10 +684,7 @@ private fun CoverPreviewPage(
         CoverPreviewStickyActionBar(
             isApplying = isApplyingThis,
             enabled = !isApplyingCover,
-            onApply = {
-                haptics.click()
-                onConfirmApply(candidate)
-            },
+            onApply = { onConfirmApply(candidate) },
         )
     }
 }
@@ -909,7 +896,7 @@ private fun CoverPreviewStickyActionBar(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
         ) {
             Button(
-                onClick = onApply,
+                onClick = hapticClick(onApply),
                 enabled = enabled,
                 shape = PillShape,
                 modifier = Modifier

@@ -22,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +36,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.dollchestra.aperire.ui.designsystem.kit.AperireIconButton
+import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
+import com.dollchestra.aperire.ui.designsystem.theme.RoundedUiFont
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -46,7 +48,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,13 +57,13 @@ import com.dollchestra.aperire.domain.reader.KeyShortcutBinding
 import com.dollchestra.aperire.domain.reader.ReaderKeyboardShortcuts
 import com.dollchestra.aperire.domain.reader.ReaderShortcutAction
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
-import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.hapticClick
 import com.dollchestra.aperire.ui.reader.LocalReaderKeyDispatcher
 import java.util.Locale
 
@@ -198,7 +199,7 @@ internal fun ReaderKeyboardShortcutsContent(
             .onPreviewKeyEvent { composeEvent ->
                 handleCaptureKeyEvent(composeEvent.nativeKeyEvent)
             }
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         ReaderKeyboardShortcutsHeader(
             canReset = overrides.isNotEmpty(),
@@ -207,7 +208,6 @@ internal fun ReaderKeyboardShortcutsContent(
                 recordingAction = null
                 captureNotice = null
                 onOverridesChange(emptyMap())
-                haptics.click()
             },
         )
 
@@ -249,7 +249,6 @@ internal fun ReaderKeyboardShortcutsContent(
                     isRtlProgression = isRtlProgression,
                 )
             )
-            haptics.click()
         }
 
         Column(
@@ -257,7 +256,7 @@ internal fun ReaderKeyboardShortcutsContent(
                 .fillMaxWidth()
                 .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(AperireListSpacing.BlockGap),
+            verticalArrangement = Arrangement.spacedBy(AperireListSpacing.SettingsGroupGap),
         ) {
             ShortcutActionSection(
                 title = stringResource(R.string.reader_settings_keyboard_section_navigation),
@@ -296,18 +295,14 @@ private fun ReaderKeyboardShortcutsHeader(
     onBack: (() -> Unit)?,
     onReset: () -> Unit,
 ) {
-    val haptics = AperireHaptics.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            IconButton(
-                onClick = {
-                    haptics.click()
-                    onBack()
-                },
+            AperireIconButton(
+                onClick = onBack,
                 modifier = Modifier.size(40.dp),
             ) {
                 Icon(
@@ -327,7 +322,7 @@ private fun ReaderKeyboardShortcutsHeader(
         )
         TextButton(
             enabled = canReset,
-            onClick = onReset,
+            onClick = hapticClick(onReset),
         ) {
             Text(text = stringResource(R.string.reader_settings_keyboard_shortcuts_reset))
         }
@@ -376,7 +371,7 @@ private fun ShortcutRecordingBanner(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
         modifier = modifier.fillMaxWidth(),
@@ -425,7 +420,7 @@ private fun ShortcutNoticeBanner(
         )
     }
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -570,7 +565,7 @@ private fun KeycapChip(
                 role = Role.Button
                 contentDescription = removeDesc
             }
-            .clickable(onClick = onRemove),
+            .clickable(onClick = hapticClick(onRemove)),
     ) {
         Row(
             modifier = Modifier.padding(start = 9.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
@@ -580,7 +575,7 @@ private fun KeycapChip(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = RoundedUiFont,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Icon(

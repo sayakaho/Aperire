@@ -55,7 +55,6 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -66,6 +65,7 @@ import androidx.compose.ui.util.lerp
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.hapticClick
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -338,10 +338,7 @@ fun <T> AperireArcGauge(
                     enabled = canClickCenter,
                     interactionSource = centerInteractionSource,
                     indication = null,
-                    onClick = {
-                        haptics.click()
-                        onCenterClick?.invoke()
-                    },
+                    onClick = hapticClick(onCenterClick),
                 ),
         ) {
             AnimatedContent(
@@ -1278,7 +1275,7 @@ private fun AperireArcGaugePreview() {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = value,
-                    style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif),
+                    style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = scheme.onSurface,
                 )

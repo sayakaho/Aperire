@@ -67,6 +67,16 @@
     <plurals name="bookshelf_delete_batch_success">
         <item quantity="other">已移除 %1$d 本书</item>
     </plurals>
+    <string name="bookshelf_action_reading_progress">阅读进度</string>
+    <plurals name="bookshelf_reset_progress_multiple_confirm">
+        <item quantity="other">确定清空已选 %1$d 本书的阅读进度并回到开头吗？</item>
+    </plurals>
+    <plurals name="bookshelf_mark_finished_batch_success">
+        <item quantity="other">已将 %1$d 本书标记为已读完</item>
+    </plurals>
+    <plurals name="bookshelf_reset_progress_batch_success">
+        <item quantity="other">已重置 %1$d 本书的阅读进度</item>
+    </plurals>
     <plurals name="bookshelf_set_category_batch_success">
         <item quantity="other">已更新 %1$d 本书的分类</item>
     </plurals>
@@ -179,6 +189,7 @@
     <string name="book_detail_reset_progress">重置阅读进度</string>
     <string name="book_detail_reset_confirm_title">重置阅读进度</string>
     <string name="book_detail_reset_confirm_msg">确定清空本书的阅读进度并回到开头吗？</string>
+    <string name="book_detail_reset_progress_done">已重置阅读进度</string>
     <string name="book_detail_mark_finished">标记为已读完</string>
     <string name="book_detail_mark_finished_done">已标记为已读完</string>
     <string name="book_detail_reparse_book">重新解析书籍</string>
@@ -243,6 +254,8 @@
     <string name="book_metadata_creator_name_hint">输入姓名</string>
     <string name="book_metadata_creator_change_role">切换角色</string>
     <string name="book_metadata_creator_remove">移除创作者</string>
+    <string name="book_metadata_creator_add">添加创作者</string>
+    <string name="book_metadata_pick_suggestion">从书库选择</string>
     <string name="book_metadata_source_url_hint">输入或粘贴链接</string>
     <string name="book_metadata_source_url_add">添加来源链接</string>
     <string name="book_metadata_source_url_paste">粘贴链接</string>
@@ -336,7 +349,7 @@
     <string name="book_detail_copied">已复制到剪贴板</string>
     <string name="book_detail_more_actions">更多选项</string>
     <string name="book_detail_copy_title">复制书名</string>
-    <string name="book_detail_expand_description">展开全文</string>
+    <string name="book_detail_expand_description">展开</string>
     <string name="book_detail_collapse_description">收起</string>
     <string name="book_detail_action_start_reading">开始阅读</string>
     <string name="book_detail_action_continue_reading">继续阅读</string>

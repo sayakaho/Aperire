@@ -52,6 +52,7 @@ import com.dollchestra.aperire.domain.system.UserAvatar
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.resolveUserProfile
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.theme.PreviewAperireFormFactors
 import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayout
@@ -69,8 +70,6 @@ import com.dollchestra.aperire.ui.designsystem.kit.LocalEmbeddedInDetailPane
 import com.dollchestra.aperire.ui.designsystem.kit.LocalScaffoldTopBarLeadingAction
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.AperireNavigationItem
-import com.dollchestra.aperire.ui.designsystem.kit.aperireTopEdgeFade
-import com.dollchestra.aperire.ui.designsystem.kit.headerFeatherScrollOffsetPx
 import com.dollchestra.aperire.ui.designsystem.kit.listGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -86,7 +85,7 @@ import com.dollchestra.aperire.ui.navigation.ReaderFontSettingsRoute
 import com.dollchestra.aperire.ui.navigation.RegularRoute
 
 private object SettingsDefaults {
-    val AccountSectionSpacing = 16.dp
+    val AccountSectionSpacing = AperireListSpacing.SettingsGroupGap
     val AvatarSize = 44.dp
     val BadgeRowGap = 6.dp
     val BadgeRowTopPadding = 2.dp
@@ -385,7 +384,6 @@ fun SettingsContent(
         title = stringResource(R.string.settings_global_title),
         tier = AperireTopBarTier.Primary,
         actions = actions,
-        featherEnabled = false,
         bottomInset = AperireBottomInset.MainFloatingBar,
         contentWidth = contentWidth,
         modifier = modifier,
@@ -394,11 +392,7 @@ fun SettingsContent(
             state = listState,
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.Top,
-            modifier = Modifier
-                .fillMaxSize()
-                .aperireTopEdgeFade(
-                    scrollOffsetPxProvider = { listState.headerFeatherScrollOffsetPx() },
-                )
+            modifier = Modifier.fillMaxSize(),
         ) {
             if (isShowingSearchResults) {
                 if (searchResults.isEmpty()) {
@@ -418,7 +412,6 @@ fun SettingsContent(
                     item(key = "settings_search_header", contentType = "section_header") {
                         AperireSectionHeader(
                             title = stringResource(R.string.settings_search_section_results, searchResults.size),
-                            modifier = Modifier.padding(bottom = 8.dp),
                         )
                     }
                     listGroup(keyPrefix = "settings_search_results") {
@@ -522,6 +515,18 @@ private fun SettingsAccountCard(
         stringResource(R.string.settings_account_title)
     }
 
+    if (!hasLoggedInService && userAvatar == UserAvatar.DEFAULT) {
+        AperireNavigationItem(
+            title = titleText,
+            subtitle = stringResource(R.string.settings_account_desc),
+            icon = AperireIcons.CloudSync,
+            selected = selected,
+            trailingIcon = if (showTrailingChevron) AperireIcons.KeyboardArrowRight else null,
+            onClick = onClick,
+        )
+        return
+    }
+
     AperireListItem(
         onClick = onClick,
         selected = selected,
@@ -535,8 +540,7 @@ private fun SettingsAccountCard(
         content = {
             Text(
                 text = titleText,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.bodyLarge,
                 color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -553,7 +557,7 @@ private fun SettingsAccountCard(
             } else {
                 Text(
                     text = stringResource(R.string.settings_account_desc),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = if (selected) {
                         MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
                     } else {
@@ -567,7 +571,7 @@ private fun SettingsAccountCard(
                 Icon(
                     imageVector = AperireIcons.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.outline
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         } else {

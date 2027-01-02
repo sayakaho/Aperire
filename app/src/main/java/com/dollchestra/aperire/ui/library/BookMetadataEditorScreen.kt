@@ -2,16 +2,15 @@
 
 package com.dollchestra.aperire.ui.library
 
-import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,8 +30,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -40,13 +37,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -64,7 +60,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +69,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -91,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.components.readTextFromClipboard
 import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookCreator
@@ -107,20 +104,23 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireFilterChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSingleChoiceMenuGroup
-import com.dollchestra.aperire.ui.designsystem.kit.AperireSuggestionChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListItem
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTextFieldDefaults
+import com.dollchestra.aperire.ui.designsystem.kit.aperireMenuToggleAnchor
+import com.dollchestra.aperire.ui.designsystem.kit.rememberAperireMenuToggleGuard
+import com.dollchestra.aperire.ui.designsystem.kit.rememberSyncedTextFieldState
 import com.dollchestra.aperire.ui.designsystem.kit.LocalListItemShape
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
 import com.dollchestra.aperire.ui.designsystem.kit.AperireExpandChevron
-import com.dollchestra.aperire.ui.designsystem.kit.AperireExpandableBlock
+import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListGroup
 import com.dollchestra.aperire.ui.designsystem.kit.StandaloneListShape
 import com.dollchestra.aperire.ui.designsystem.kit.defaultListContainerColor
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
+import com.dollchestra.aperire.ui.designsystem.theme.HoverStateLayerShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
-import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlinx.coroutines.launch
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -128,7 +128,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 
 // region 1. 入口、契约与表单状态
 
-private val SECTION_SPACING = 14.dp
+private val SECTION_SPACING = AperireListSpacing.SettingsGroupGap
 private val FIELD_HORIZONTAL_PADDING = 16.dp
 private val FIELD_VERTICAL_PADDING = 12.dp
 private val FOCUSED_BORDER_WIDTH = 1.5.dp
@@ -143,6 +143,8 @@ private val INPUT_MIN_HEIGHT = 24.dp
 private val TAG_INPUT_ROW_MIN_HEIGHT = 32.dp
 private val LIST_ENTRY_MIN_HEIGHT = 52.dp
 private val ROLE_POPOVER_WIDTH = 176.dp
+private val SUGGESTION_POPOVER_WIDTH = 220.dp
+private const val SUGGESTION_MENU_MAX_ITEMS = 12
 private val COMMON_LANGUAGE_PRESETS = listOf(
     "zh-CN" to "中文(简)",
     "zh-TW" to "中文(繁)",
@@ -748,32 +750,34 @@ private fun MetadataEditorFormBody(
     onToggleMoreFields: () -> Unit,
     contentPadding: PaddingValues,
 ) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(SECTION_SPACING),
-        modifier = Modifier
-            .fillMaxSize()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding),
-    ) {
-        if (form.pendingRemoteCover != null) {
-            PendingRemoteCoverBanner(onUndo = { form.pendingRemoteCover = null })
-        }
+    MaterialTheme(typography = remember { androidx.compose.material3.Typography() }) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(SECTION_SPACING),
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(contentPadding),
+        ) {
+            if (form.pendingRemoteCover != null) {
+                PendingRemoteCoverBanner(onUndo = { form.pendingRemoteCover = null })
+            }
 
-        if (form.hasStaleSortKeys) {
-            MetadataStaleSortBanner(onClearSortKeys = form::clearStaleSortKeys)
-        }
+            if (form.hasStaleSortKeys) {
+                MetadataStaleSortBanner(onClearSortKeys = form::clearStaleSortKeys)
+            }
 
-        MetadataCoreSection(form = form, suggestions = suggestions)
-        MetadataCreatorsSection(form = form, creatorSuggestions = suggestions.authors)
-        MetadataTagsSection(form = form, suggestedTags = suggestions.subjects)
-        MetadataSourceUrlsSection(form = form)
-        MetadataReleaseSection(form = form, suggestions = suggestions)
-        MetadataMoreSection(
-            form = form,
-            expanded = showMoreFields,
-            onToggle = onToggleMoreFields,
-        )
+            MetadataCoreSection(form = form, suggestions = suggestions)
+            MetadataCreatorsSection(form = form, creatorSuggestions = suggestions.authors)
+            MetadataTagsSection(form = form, suggestedTags = suggestions.subjects)
+            MetadataSourceUrlsSection(form = form)
+            MetadataReleaseSection(form = form, suggestions = suggestions)
+            MetadataMoreSection(
+                form = form,
+                expanded = showMoreFields,
+                onToggle = onToggleMoreFields,
+            )
+        }
     }
 }
 
@@ -782,12 +786,12 @@ private fun MetadataCoreSection(
     form: MetadataEditorFormState,
     suggestions: MetadataLibrarySuggestions,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column {
         AperireSectionHeader(title = stringResource(R.string.book_metadata_section_core))
         AperireListGroup(modifier = Modifier.fillMaxWidth()) {
             item(key = "title") {
                 SegmentedFieldRow(
-                    label = stringResource(R.string.book_metadata_field_title),
+                    labelRes = R.string.book_metadata_field_title,
                     value = form.title,
                     onValueChange = { form.title = it },
                     isError = !form.isTitleValid,
@@ -816,7 +820,7 @@ private fun MetadataCoreSection(
             }
             item(key = "description") {
                 SegmentedFieldRow(
-                    label = stringResource(R.string.book_metadata_field_description),
+                    labelRes = R.string.book_metadata_field_description,
                     value = form.description,
                     onValueChange = { form.description = it },
                     singleLine = false,
@@ -833,7 +837,7 @@ private fun MetadataCreatorsSection(
     form: MetadataEditorFormState,
     creatorSuggestions: List<String>,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column {
         AperireSectionHeader(title = stringResource(R.string.book_metadata_section_creators))
         AperireListGroup(modifier = Modifier.fillMaxWidth()) {
             form.creatorEntries.forEach { entry ->
@@ -854,7 +858,10 @@ private fun MetadataCreatorsSection(
                 }
             }
             item(key = "creator_add_bar") {
-                SegmentedCreatorAddRow(onAddRole = form::addCreator)
+                SegmentedActionAddRow(
+                    label = stringResource(R.string.book_metadata_creator_add),
+                    onAdd = { form.addCreator(BookCreatorRole.Author) },
+                )
             }
         }
     }
@@ -865,7 +872,7 @@ private fun MetadataTagsSection(
     form: MetadataEditorFormState,
     suggestedTags: List<String>,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column {
         AperireSectionHeader(title = stringResource(R.string.book_detail_subjects))
         AperireListGroup(modifier = Modifier.fillMaxWidth()) {
             item(key = "subjects") {
@@ -884,7 +891,7 @@ private fun MetadataTagsSection(
 
 @Composable
 private fun MetadataSourceUrlsSection(form: MetadataEditorFormState) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column {
         AperireSectionHeader(title = stringResource(R.string.book_detail_source_url))
         AperireListGroup(modifier = Modifier.fillMaxWidth()) {
             form.sourceUrlEntries.forEach { entry ->
@@ -903,7 +910,10 @@ private fun MetadataSourceUrlsSection(form: MetadataEditorFormState) {
                 }
             }
             item(key = "source_url_add") {
-                SegmentedSourceUrlAddRow(onAdd = { form.addSourceUrl() })
+                SegmentedActionAddRow(
+                    label = stringResource(R.string.book_metadata_source_url_add),
+                    onAdd = { form.addSourceUrl() },
+                )
             }
         }
     }
@@ -914,12 +924,12 @@ private fun MetadataReleaseSection(
     form: MetadataEditorFormState,
     suggestions: MetadataLibrarySuggestions,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column {
         AperireSectionHeader(title = stringResource(R.string.book_metadata_subsection_release))
         AperireListGroup(modifier = Modifier.fillMaxWidth()) {
             item(key = "publisher") {
                 SegmentedFieldRow(
-                    label = stringResource(R.string.book_detail_publisher),
+                    labelRes = R.string.book_detail_publisher,
                     value = form.publisher,
                     onValueChange = { form.publisher = it },
                     suggestions = suggestions.publishers,
@@ -927,7 +937,7 @@ private fun MetadataReleaseSection(
             }
             item(key = "publish_date") {
                 SegmentedFieldRow(
-                    label = stringResource(R.string.book_detail_publish_date),
+                    labelRes = R.string.book_detail_publish_date,
                     value = form.publishDate,
                     onValueChange = { form.publishDate = it },
                     placeholder = "YYYY-MM-DD",
@@ -941,7 +951,7 @@ private fun MetadataReleaseSection(
             }
             item(key = "isbn") {
                 SegmentedFieldRow(
-                    label = stringResource(R.string.book_detail_isbn),
+                    labelRes = R.string.book_detail_isbn,
                     value = form.isbn,
                     onValueChange = { form.isbn = it },
                     supportingText = if (form.showIsbnWarning) {
@@ -972,17 +982,17 @@ private fun MetadataMoreSection(
         item(key = "more_toggle") {
             AperireListItem(
                 onClick = onToggle,
+                leadingContent = { Icon(AperireIcons.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                 content = {
                     Text(
                         text = stringResource(R.string.book_metadata_section_more),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodyLarge,
                     )
                 },
                 supportingContent = {
                     Text(
                         text = summaryText,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = if (filledCount > 0) {
                             MaterialTheme.colorScheme.primary
                         } else {
@@ -1000,21 +1010,21 @@ private fun MetadataMoreSection(
         conditionalItems(visible = expanded) {
             item(key = "subtitle") {
                 SegmentedFieldRow(
-                    label = stringResource(R.string.book_metadata_field_subtitle),
+                    labelRes = R.string.book_metadata_field_subtitle,
                     value = form.subtitle,
                     onValueChange = { form.subtitle = it },
                 )
             }
             item(key = "original_title") {
                 SegmentedFieldRow(
-                    label = stringResource(R.string.book_metadata_field_original_title),
+                    labelRes = R.string.book_metadata_field_original_title,
                     value = form.originalTitle,
                     onValueChange = { form.originalTitle = it },
                 )
             }
             item(key = "rights") {
                 SegmentedFieldRow(
-                    label = stringResource(R.string.book_detail_rights),
+                    labelRes = R.string.book_detail_rights,
                     value = form.rights,
                     onValueChange = { form.rights = it },
                     singleLine = false,
@@ -1024,28 +1034,28 @@ private fun MetadataMoreSection(
             }
             item(key = "title_sort") {
                 SegmentedFieldRow(
-                    label = stringResource(R.string.book_metadata_field_title_sort),
+                    labelRes = R.string.book_metadata_field_title_sort,
                     value = form.titleSort,
                     onValueChange = { form.titleSort = it },
                 )
             }
             item(key = "author_sort") {
                 SegmentedFieldRow(
-                    label = stringResource(R.string.book_metadata_field_author_sort),
+                    labelRes = R.string.book_metadata_field_author_sort,
                     value = form.authorSort,
                     onValueChange = { form.authorSort = it },
                 )
             }
             item(key = "publication_type") {
                 SegmentedFieldRow(
-                    label = stringResource(R.string.book_detail_publication_type),
+                    labelRes = R.string.book_detail_publication_type,
                     value = form.publicationType,
                     onValueChange = { form.publicationType = it },
                 )
             }
             item(key = "extent") {
                 SegmentedFieldRow(
-                    label = stringResource(R.string.book_detail_extent),
+                    labelRes = R.string.book_detail_extent,
                     value = form.extent,
                     onValueChange = { form.extent = it },
                 )
@@ -1131,6 +1141,7 @@ private fun MetadataEditorDialogs(
         AperireConfirmDialog(
             title = stringResource(R.string.book_metadata_discard_title),
             message = stringResource(R.string.book_metadata_discard_msg),
+            icon = AperireIcons.Warning,
             isDestructive = true,
             confirmText = stringResource(R.string.book_metadata_discard_action),
             onConfirm = onConfirmDiscard,
@@ -1141,6 +1152,7 @@ private fun MetadataEditorDialogs(
         AperireConfirmDialog(
             title = stringResource(R.string.book_metadata_restore_confirm_title),
             message = stringResource(R.string.book_metadata_restore_confirm_msg),
+            icon = AperireIcons.Restore,
             isDestructive = true,
             confirmText = stringResource(DesignSystemR.string.action_confirm),
             onConfirm = onConfirmRestore,
@@ -1170,8 +1182,29 @@ private suspend fun performMetadataSave(
 // region 4. 分段表单与列表条目控件
 
 @Composable
+private fun MetadataFieldContent(
+    @androidx.annotation.StringRes labelRes: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(start = FIELD_HORIZONTAL_PADDING),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = metadataIcon(labelRes),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(24.dp),
+        )
+        Box(Modifier.weight(1f)) { content() }
+    }
+}
+
+@Composable
 private fun SegmentedFieldRow(
-    label: String,
+    @androidx.annotation.StringRes labelRes: Int,
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String? = null,
@@ -1186,14 +1219,13 @@ private fun SegmentedFieldRow(
     val shape = LocalListItemShape.current ?: StandaloneListShape
     val containerColor = defaultListContainerColor()
     val focusRequester = remember { FocusRequester() }
-    val clickInteraction = remember { MutableInteractionSource() }
     var isFocused by remember { mutableStateOf(false) }
 
     val labelColor by animateColorAsState(
         targetValue = when {
             isError -> MaterialTheme.colorScheme.error
             isFocused -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> MaterialTheme.colorScheme.onSurface
         },
         label = "segmented_field_label_color",
     )
@@ -1214,66 +1246,72 @@ private fun SegmentedFieldRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(
-                interactionSource = clickInteraction,
+                interactionSource = null,
                 indication = null,
                 onClick = { focusRequester.requestFocus() },
             ),
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = FIELD_HORIZONTAL_PADDING, vertical = FIELD_VERTICAL_PADDING),
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = labelColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        MetadataFieldContent(labelRes) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(end = if (singleLine) CLEAR_LABEL_END_RESERVE else 0.dp),
-                )
-
-                InlineBorderlessInput(
-                    value = value,
-                    onValueChange = onValueChange,
-                    placeholder = placeholder,
-                    singleLine = singleLine,
-                    minLines = minLines,
-                    maxLines = maxLines,
-                    keyboardOptions = keyboardOptions,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester)
-                        .onFocusChanged { isFocused = it.isFocused },
-                )
-
-                if (!supportingText.isNullOrBlank()) {
+                        .padding(end = FIELD_HORIZONTAL_PADDING, top = FIELD_VERTICAL_PADDING, bottom = FIELD_VERTICAL_PADDING),
+                ) {
                     Text(
-                        text = supportingText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = labelColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = if (singleLine) CLEAR_LABEL_END_RESERVE else 0.dp),
                     )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        InlineBorderlessInput(
+                            value = value,
+                            onValueChange = onValueChange,
+                            placeholder = placeholder,
+                            singleLine = singleLine,
+                            minLines = minLines,
+                            maxLines = maxLines,
+                            keyboardOptions = keyboardOptions,
+                            modifier = Modifier.weight(1f),
+                            inputModifier = Modifier
+                                .focusRequester(focusRequester)
+                                .onFocusChanged { isFocused = it.isFocused },
+                        )
+                        FieldSuggestionMenuButton(
+                            query = value,
+                            candidates = suggestions,
+                            selectedValue = value,
+                            onPick = onValueChange,
+                        )
+                    }
+
+                    if (!supportingText.isNullOrBlank()) {
+                        Text(
+                            text = supportingText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
 
-                FocusFilteredSuggestionRow(
-                    visible = isFocused,
-                    query = value,
-                    candidates = suggestions,
-                    onPick = onValueChange,
+                FieldClearOverlayButton(
+                    visible = isFocused && value.isNotEmpty() && singleLine,
+                    endContentPadding = FIELD_HORIZONTAL_PADDING,
+                    onClick = { onValueChange("") },
+                    modifier = Modifier.align(Alignment.TopEnd),
                 )
             }
-
-            FieldClearOverlayButton(
-                visible = isFocused && value.isNotEmpty() && singleLine,
-                endContentPadding = FIELD_HORIZONTAL_PADDING,
-                onClick = { onValueChange("") },
-                modifier = Modifier.align(Alignment.TopEnd),
-            )
         }
     }
 }
@@ -1290,8 +1328,6 @@ private fun SegmentedSeriesPairRow(
     val containerColor = defaultListContainerColor()
     val seriesFocusRequester = remember { FocusRequester() }
     val posFocusRequester = remember { FocusRequester() }
-    val seriesInteraction = remember { MutableInteractionSource() }
-    val posInteraction = remember { MutableInteractionSource() }
     var seriesFocused by remember { mutableStateOf(false) }
     var posFocused by remember { mutableStateOf(false) }
     val posEnabled = series.isNotBlank()
@@ -1309,131 +1345,130 @@ private fun SegmentedSeriesPairRow(
         border = border,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-            ) {
-                Box(
+        MetadataFieldContent(R.string.book_metadata_field_series) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .clickable(
-                            interactionSource = seriesInteraction,
-                            indication = null,
-                            onClick = { seriesFocusRequester.requestFocus() },
-                        ),
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(
+                                interactionSource = null,
+                                indication = null,
+                                onClick = { seriesFocusRequester.requestFocus() },
+                            ),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    end = SERIES_DIVIDER_END_PADDING,
+                                    top = FIELD_VERTICAL_PADDING,
+                                    bottom = FIELD_VERTICAL_PADDING,
+                                ),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.book_metadata_field_series),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (seriesFocused) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(end = CLEAR_LABEL_END_RESERVE),
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                InlineBorderlessInput(
+                                    value = series,
+                                    onValueChange = onSeriesChange,
+                                    modifier = Modifier.weight(1f),
+                                    inputModifier = Modifier
+                                        .focusRequester(seriesFocusRequester)
+                                        .onFocusChanged { seriesFocused = it.isFocused },
+                                )
+                                FieldSuggestionMenuButton(
+                                    query = series,
+                                    candidates = seriesSuggestions,
+                                    selectedValue = series,
+                                    onPick = onSeriesChange,
+                                )
+                            }
+                        }
+
+                        FieldClearOverlayButton(
+                            visible = seriesFocused && series.isNotEmpty(),
+                            endContentPadding = SERIES_DIVIDER_END_PADDING,
+                            onClick = { onSeriesChange("") },
+                            modifier = Modifier.align(Alignment.TopEnd),
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .padding(vertical = 10.dp)
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    )
+
                     Column(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .width(SERIES_POSITION_WIDTH)
+                            .clickable(
+                                enabled = posEnabled,
+                                interactionSource = null,
+                                indication = null,
+                                onClick = { posFocusRequester.requestFocus() },
+                            )
                             .padding(
-                                start = FIELD_HORIZONTAL_PADDING,
-                                end = SERIES_DIVIDER_END_PADDING,
+                                start = SERIES_DIVIDER_END_PADDING,
+                                end = FIELD_HORIZONTAL_PADDING,
                                 top = FIELD_VERTICAL_PADDING,
                                 bottom = FIELD_VERTICAL_PADDING,
                             ),
                     ) {
                         Text(
-                            text = stringResource(R.string.book_metadata_field_series),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = if (seriesFocused) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                            text = stringResource(R.string.book_metadata_field_series_position),
+                            style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(end = CLEAR_LABEL_END_RESERVE),
+                            color = when {
+                                !posEnabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                                posFocused -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurface
+                            },
                         )
                         InlineBorderlessInput(
-                            value = series,
-                            onValueChange = onSeriesChange,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(seriesFocusRequester)
-                                .onFocusChanged { seriesFocused = it.isFocused },
+                            value = positionText,
+                            onValueChange = onPositionChange,
+                            enabled = posEnabled,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            inputTransformation = InputTransformation {
+                                if (!asCharSequence().matches(SERIES_POS_INPUT_REGEX)) {
+                                    revertAllChanges()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            inputModifier = Modifier
+                                .focusRequester(posFocusRequester)
+                                .onFocusChanged { posFocused = it.isFocused },
                         )
                     }
-
-                    FieldClearOverlayButton(
-                        visible = seriesFocused && series.isNotEmpty(),
-                        endContentPadding = SERIES_DIVIDER_END_PADDING,
-                        onClick = { onSeriesChange("") },
-                        modifier = Modifier.align(Alignment.TopEnd),
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .padding(vertical = 10.dp)
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                )
-
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .width(SERIES_POSITION_WIDTH)
-                        .clickable(
-                            enabled = posEnabled,
-                            interactionSource = posInteraction,
-                            indication = null,
-                            onClick = { posFocusRequester.requestFocus() },
-                        )
-                        .padding(
-                            start = SERIES_DIVIDER_END_PADDING,
-                            end = FIELD_HORIZONTAL_PADDING,
-                            top = FIELD_VERTICAL_PADDING,
-                            bottom = FIELD_VERTICAL_PADDING,
-                        ),
-                ) {
-                    Text(
-                        text = stringResource(R.string.book_metadata_field_series_position),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = when {
-                            !posEnabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                            posFocused -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                    InlineBorderlessInput(
-                        value = positionText,
-                        onValueChange = onPositionChange,
-                        enabled = posEnabled,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        inputTransformation = InputTransformation {
-                            if (!asCharSequence().matches(SERIES_POS_INPUT_REGEX)) {
-                                revertAllChanges()
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(posFocusRequester)
-                            .onFocusChanged { posFocused = it.isFocused },
-                    )
                 }
             }
-
-            FocusFilteredSuggestionRow(
-                visible = seriesFocused,
-                query = series,
-                candidates = seriesSuggestions,
-                onPick = onSeriesChange,
-                modifier = Modifier.padding(
-                    start = FIELD_HORIZONTAL_PADDING,
-                    end = FIELD_HORIZONTAL_PADDING,
-                    bottom = FIELD_VERTICAL_PADDING,
-                ),
-            )
         }
     }
 }
@@ -1451,7 +1486,6 @@ private fun SegmentedCreatorRow(
     val shape = LocalListItemShape.current ?: StandaloneListShape
     val containerColor = defaultListContainerColor()
     val focusRequester = remember { FocusRequester() }
-    val clickInteraction = remember { MutableInteractionSource() }
     val latestOnConsumeAutoFocus by rememberUpdatedState(onConsumeAutoFocus)
     var isFocused by remember { mutableStateOf(false) }
     var roleMenuExpanded by remember { mutableStateOf(false) }
@@ -1476,139 +1510,138 @@ private fun SegmentedCreatorRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(
-                interactionSource = clickInteraction,
+                interactionSource = null,
                 indication = null,
                 onClick = { focusRequester.requestFocus() },
             ),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+        MetadataFieldContent(entry.role.labelRes()) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 32.dp),
+                    .padding(end = 12.dp, top = FIELD_VERTICAL_PADDING, bottom = FIELD_VERTICAL_PADDING),
             ) {
-                Box {
-                    CreatorRolePill(
-                        role = entry.role,
-                        highlighted = isFocused || roleMenuExpanded,
-                        onClick = { roleMenuExpanded = true },
-                    )
-                    AperirePopoverMenu(
-                        expanded = roleMenuExpanded,
-                        onDismissRequest = { roleMenuExpanded = false },
-                        alignment = PopoverAlignment.Start,
-                        width = ROLE_POPOVER_WIDTH,
-                    ) {
-                        AperireSingleChoiceMenuGroup(
-                            options = BookCreatorRole.entries,
-                            selectedOption = entry.role,
-                            onSelect = onRoleChange,
-                            labelProvider = { stringResource(it.labelRes()) },
-                        )
-                    }
-                }
-
-                InlineBorderlessInput(
-                    value = entry.name,
-                    onValueChange = onNameChange,
-                    placeholder = stringResource(R.string.book_metadata_creator_name_hint),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(focusRequester)
-                        .onFocusChanged { isFocused = it.isFocused },
-                )
+                        .fillMaxWidth()
+                        .heightIn(min = 32.dp),
+                ) {
+                    Box {
+                        CreatorRoleTrigger(
+                            role = entry.role,
+                            expanded = roleMenuExpanded,
+                            highlighted = isFocused || roleMenuExpanded,
+                            onClick = { roleMenuExpanded = true },
+                        )
+                        AperirePopoverMenu(
+                            expanded = roleMenuExpanded,
+                            onDismissRequest = { roleMenuExpanded = false },
+                            alignment = PopoverAlignment.Start,
+                            width = ROLE_POPOVER_WIDTH,
+                        ) {
+                            AperireSingleChoiceMenuGroup(
+                                options = BookCreatorRole.entries,
+                                selectedOption = entry.role,
+                                onSelect = onRoleChange,
+                                labelProvider = { stringResource(it.labelRes()) },
+                            )
+                        }
+                    }
 
-                CompactRowIconAction(
-                    icon = AperireIcons.Close,
-                    contentDescription = stringResource(R.string.book_metadata_creator_remove),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    onClick = onRemove,
-                )
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(20.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    )
+
+                    InlineBorderlessInput(
+                        value = entry.name,
+                        onValueChange = onNameChange,
+                        placeholder = stringResource(R.string.book_metadata_creator_name_hint),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        modifier = Modifier.weight(1f),
+                        inputModifier = Modifier
+                            .focusRequester(focusRequester)
+                            .onFocusChanged { isFocused = it.isFocused },
+                    )
+
+                    FieldSuggestionMenuButton(
+                        query = entry.name,
+                        candidates = suggestions,
+                        selectedValue = entry.name,
+                        onPick = onNameChange,
+                    )
+
+                    CompactRowIconAction(
+                        icon = AperireIcons.Close,
+                        contentDescription = stringResource(R.string.book_metadata_creator_remove),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = onRemove,
+                    )
+                }
             }
-
-            FocusFilteredSuggestionRow(
-                visible = isFocused,
-                query = entry.name,
-                candidates = suggestions,
-                onPick = onNameChange,
-                modifier = Modifier.padding(top = 4.dp),
-            )
         }
     }
 }
 
 @Composable
-private fun CreatorRolePill(
+private fun CreatorRoleTrigger(
     role: BookCreatorRole,
+    expanded: Boolean,
     highlighted: Boolean,
     onClick: () -> Unit,
 ) {
-    val containerColor = if (highlighted) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.secondaryContainer
-    }
-    val contentColor = if (highlighted) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    }
-    Surface(
-        onClick = onClick,
-        shape = PillShape,
-        color = containerColor,
-        contentColor = contentColor,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        ) {
-            Text(
-                text = stringResource(role.labelRes()),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+    val labelColor by animateColorAsState(
+        targetValue = if (highlighted) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        label = "creator_role_label_color",
+    )
+    val chevronColor by animateColorAsState(
+        targetValue = if (highlighted) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        label = "creator_role_chevron_color",
+    )
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MotionTokens.SnappyNoBounceFloat,
+        label = "creator_role_chevron_rotation",
+    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier
+            .clip(HoverStateLayerShape)
+            .clickable(
+                role = Role.DropdownList,
+                onClickLabel = stringResource(R.string.book_metadata_creator_change_role),
+                onClick = onClick,
             )
-            Icon(
-                imageVector = AperireIcons.ArrowDropDown,
-                contentDescription = stringResource(R.string.book_metadata_creator_change_role),
-                modifier = Modifier.size(16.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun SegmentedCreatorAddRow(onAddRole: (BookCreatorRole) -> Unit) {
-    val shape = LocalListItemShape.current ?: StandaloneListShape
-    val containerColor = defaultListContainerColor()
-
-    Surface(
-        shape = shape,
-        color = containerColor,
-        modifier = Modifier.fillMaxWidth(),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
     ) {
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            items(BookCreatorRole.entries, key = { it.storageKey }) { role ->
-                AperireSuggestionChip(
-                    label = stringResource(role.labelRes()),
-                    leadingIcon = AperireIcons.Add,
-                    onClick = { onAddRole(role) },
-                )
-            }
-        }
+        Text(
+            text = stringResource(role.labelRes()),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = labelColor,
+            maxLines = 1,
+        )
+        Icon(
+            imageVector = AperireIcons.KeyboardArrowDown,
+            contentDescription = stringResource(R.string.book_metadata_creator_change_role),
+            tint = chevronColor,
+            modifier = Modifier
+                .size(18.dp)
+                .graphicsLayer { rotationZ = chevronRotation },
+        )
     }
 }
 
@@ -1624,7 +1657,6 @@ private fun SegmentedTagFieldRow(
     val shape = LocalListItemShape.current ?: StandaloneListShape
     val containerColor = defaultListContainerColor()
     val focusRequester = remember { FocusRequester() }
-    val clickInteraction = remember { MutableInteractionSource() }
     var isFocused by remember { mutableStateOf(false) }
 
     val borderColor by animateColorAsState(
@@ -1633,15 +1665,9 @@ private fun SegmentedTagFieldRow(
     )
     val border = if (borderColor.alpha > 0f) BorderStroke(FOCUSED_BORDER_WIDTH, borderColor) else null
 
-    val availableSuggestions = remember(suggestedTags, tags, pendingInput) {
+    val remainingSuggestions = remember(suggestedTags, tags) {
         val tagSet = tags.toSet()
-        val needle = pendingInput.trim()
-        suggestedTags
-            .asSequence()
-            .filter { it !in tagSet }
-            .filter { needle.isEmpty() || it.contains(needle, ignoreCase = true) }
-            .take(8)
-            .toList()
+        suggestedTags.filter { it !in tagSet }
     }
 
     Surface(
@@ -1651,99 +1677,73 @@ private fun SegmentedTagFieldRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(
-                interactionSource = clickInteraction,
+                interactionSource = null,
                 indication = null,
                 onClick = { focusRequester.requestFocus() },
             ),
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = FIELD_HORIZONTAL_PADDING, vertical = FIELD_VERTICAL_PADDING),
-        ) {
-            if (tags.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    tags.forEach { tag ->
-                        AperireFilterChip(
-                            label = tag,
-                            selected = true,
-                            showSelectedCheck = false,
-                            trailingIcon = {
-                                Icon(
-                                    imageVector = AperireIcons.Close,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            },
-                            onClick = { onRemoveTag(tag) },
-                        )
-                    }
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        MetadataFieldContent(R.string.book_detail_subjects) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = TAG_INPUT_ROW_MIN_HEIGHT),
+                    .padding(end = FIELD_HORIZONTAL_PADDING, top = FIELD_VERTICAL_PADDING, bottom = FIELD_VERTICAL_PADDING),
             ) {
-                Icon(
-                    imageVector = AperireIcons.Tag,
-                    contentDescription = null,
-                    tint = if (isFocused) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(ROW_ACTION_ICON_SIZE),
-                )
-                InlineBorderlessInput(
-                    value = pendingInput,
-                    onValueChange = onPendingInputChange,
-                    placeholder = stringResource(R.string.book_metadata_subjects_hint),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    onKeyboardAction = {
-                        if (pendingInput.isNotBlank()) onAddTag(pendingInput)
-                    },
+                if (tags.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        tags.forEach { tag ->
+                            AperireFilterChip(
+                                label = tag,
+                                selected = true,
+                                showSelectedCheck = false,
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = AperireIcons.Close,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                },
+                                onClick = { onRemoveTag(tag) },
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(focusRequester)
-                        .onFocusChanged { isFocused = it.isFocused },
-                )
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(ROW_ACTION_BUTTON_SIZE),
+                        .fillMaxWidth()
+                        .heightIn(min = TAG_INPUT_ROW_MIN_HEIGHT),
                 ) {
+                    InlineBorderlessInput(
+                        value = pendingInput,
+                        onValueChange = onPendingInputChange,
+                        placeholder = stringResource(R.string.book_metadata_subjects_hint),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        onKeyboardAction = {
+                            if (pendingInput.isNotBlank()) onAddTag(pendingInput)
+                        },
+                        modifier = Modifier.weight(1f),
+                        inputModifier = Modifier
+                            .focusRequester(focusRequester)
+                            .onFocusChanged { isFocused = it.isFocused },
+                    )
+                    FieldSuggestionMenuButton(
+                        query = pendingInput,
+                        candidates = remainingSuggestions,
+                        onPick = onAddTag,
+                    )
                     if (pendingInput.isNotBlank()) {
                         CompactRowIconAction(
                             icon = AperireIcons.Add,
                             contentDescription = stringResource(R.string.book_metadata_add_tag),
                             tint = MaterialTheme.colorScheme.primary,
                             onClick = { onAddTag(pendingInput) },
-                        )
-                    }
-                }
-            }
-
-            AperireExpandableBlock(
-                expanded = isFocused && availableSuggestions.isNotEmpty(),
-                label = "metadata_tag_suggestions",
-            ) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    items(availableSuggestions, key = { it }) { suggestion ->
-                        AperireSuggestionChip(
-                            label = suggestion,
-                            leadingIcon = AperireIcons.Add,
-                            onClick = { onAddTag(suggestion) },
                         )
                     }
                 }
@@ -1764,7 +1764,6 @@ private fun SegmentedSourceUrlRow(
     val shape = LocalListItemShape.current ?: StandaloneListShape
     val containerColor = defaultListContainerColor()
     val focusRequester = remember { FocusRequester() }
-    val clickInteraction = remember { MutableInteractionSource() }
     val latestOnConsumeAutoFocus by rememberUpdatedState(onConsumeAutoFocus)
     var isFocused by remember { mutableStateOf(false) }
 
@@ -1788,14 +1787,14 @@ private fun SegmentedSourceUrlRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(
-                interactionSource = clickInteraction,
+                interactionSource = null,
                 indication = null,
                 onClick = { focusRequester.requestFocus() },
             ),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = LIST_ENTRY_MIN_HEIGHT)
@@ -1809,7 +1808,7 @@ private fun SegmentedSourceUrlRow(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.size(ROW_ACTION_ICON_SIZE),
+                modifier = Modifier.size(24.dp),
             )
             InlineBorderlessInput(
                 value = entry.url,
@@ -1819,8 +1818,8 @@ private fun SegmentedSourceUrlRow(
                     keyboardType = KeyboardType.Uri,
                     imeAction = ImeAction.Done,
                 ),
-                modifier = Modifier
-                    .weight(1f)
+                modifier = Modifier.weight(1f),
+                inputModifier = Modifier
                     .focusRequester(focusRequester)
                     .onFocusChanged { isFocused = it.isFocused },
             )
@@ -1845,7 +1844,10 @@ private fun SegmentedSourceUrlRow(
 }
 
 @Composable
-private fun SegmentedSourceUrlAddRow(onAdd: () -> Unit) {
+private fun SegmentedActionAddRow(
+    label: String,
+    onAdd: () -> Unit,
+) {
     val shape = LocalListItemShape.current ?: StandaloneListShape
     val containerColor = defaultListContainerColor()
 
@@ -1857,7 +1859,7 @@ private fun SegmentedSourceUrlAddRow(onAdd: () -> Unit) {
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
@@ -1867,11 +1869,11 @@ private fun SegmentedSourceUrlAddRow(onAdd: () -> Unit) {
                 imageVector = AperireIcons.Add,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(ROW_ACTION_ICON_SIZE),
+                modifier = Modifier.size(24.dp),
             )
             Text(
-                text = stringResource(R.string.book_metadata_source_url_add),
-                style = MaterialTheme.typography.labelLarge,
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.primary,
             )
         }
@@ -1886,7 +1888,6 @@ private fun SegmentedLanguageFieldRow(
     val shape = LocalListItemShape.current ?: StandaloneListShape
     val containerColor = defaultListContainerColor()
     val focusRequester = remember { FocusRequester() }
-    val clickInteraction = remember { MutableInteractionSource() }
     var isFocused by remember { mutableStateOf(false) }
 
     val borderColor by animateColorAsState(
@@ -1902,64 +1903,135 @@ private fun SegmentedLanguageFieldRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(
-                interactionSource = clickInteraction,
+                interactionSource = null,
                 indication = null,
                 onClick = { focusRequester.requestFocus() },
             ),
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = FIELD_HORIZONTAL_PADDING, vertical = FIELD_VERTICAL_PADDING),
-            ) {
-                Text(
-                    text = stringResource(R.string.book_detail_language),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = if (isFocused) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        MetadataFieldContent(R.string.book_detail_language) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(end = CLEAR_LABEL_END_RESERVE),
-                )
-
-                InlineBorderlessInput(
-                    value = value,
-                    onValueChange = onValueChange,
-                    placeholder = "zh-CN / ja / en",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester)
-                        .onFocusChanged { isFocused = it.isFocused },
-                )
-
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                        .padding(end = FIELD_HORIZONTAL_PADDING, top = FIELD_VERTICAL_PADDING, bottom = FIELD_VERTICAL_PADDING),
                 ) {
-                    items(COMMON_LANGUAGE_PRESETS, key = { it.first }) { (code, presetLabel) ->
-                        val selected = value.equals(code, ignoreCase = true)
-                        AperireFilterChip(
-                            label = presetLabel,
-                            selected = selected,
-                            onClick = { onValueChange(if (selected) "" else code) },
+                    Text(
+                        text = stringResource(R.string.book_detail_language),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (isFocused) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = CLEAR_LABEL_END_RESERVE),
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        InlineBorderlessInput(
+                            value = value,
+                            onValueChange = onValueChange,
+                            placeholder = "zh-CN / ja / en",
+                            modifier = Modifier.weight(1f),
+                            inputModifier = Modifier
+                                .focusRequester(focusRequester)
+                                .onFocusChanged { isFocused = it.isFocused },
+                        )
+                        LanguagePresetMenuButton(
+                            value = value,
+                            onSelect = onValueChange,
                         )
                     }
                 }
-            }
 
-            FieldClearOverlayButton(
-                visible = isFocused && value.isNotEmpty(),
-                endContentPadding = FIELD_HORIZONTAL_PADDING,
-                onClick = { onValueChange("") },
-                modifier = Modifier.align(Alignment.TopEnd),
+                FieldClearOverlayButton(
+                    visible = isFocused && value.isNotEmpty(),
+                    endContentPadding = FIELD_HORIZONTAL_PADDING,
+                    onClick = { onValueChange("") },
+                    modifier = Modifier.align(Alignment.TopEnd),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanguagePresetMenuButton(
+    value: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val dismissGuard = rememberAperireMenuToggleGuard()
+    val selectedPreset = remember(value) {
+        val trimmed = value.trim()
+        COMMON_LANGUAGE_PRESETS.firstOrNull { it.first.equals(trimmed, ignoreCase = true) } ?: ("" to "")
+    }
+
+    Box(modifier = modifier) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(ROW_ACTION_BUTTON_SIZE)
+                .clip(CircleShape)
+                .aperireMenuToggleAnchor(dismissGuard) { expanded }
+                .clickable(
+                    role = Role.DropdownList,
+                    onClickLabel = stringResource(R.string.book_detail_language),
+                    onClick = {
+                        if (dismissGuard.consumeShouldSuppress()) {
+                            expanded = false
+                        } else {
+                            expanded = !expanded
+                        }
+                    },
+                ),
+        ) {
+            Icon(
+                imageVector = AperireIcons.Language,
+                contentDescription = stringResource(R.string.book_detail_language),
+                tint = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(ROW_ACTION_ICON_SIZE),
+            )
+        }
+
+        AperirePopoverMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            alignment = PopoverAlignment.End,
+            width = SUGGESTION_POPOVER_WIDTH,
+            focusable = false,
+            onOutsideDismiss = { dismissGuard.onOutsideDismiss() },
+        ) {
+            AperireSingleChoiceMenuGroup(
+                options = COMMON_LANGUAGE_PRESETS,
+                selectedOption = selectedPreset,
+                onSelect = { (code, _) ->
+                    dismissGuard.reset()
+                    expanded = false
+                    onSelect(code)
+                },
+                labelProvider = { (_, label) -> label },
+                optionTrailingContent = { (code, _), isSelected ->
+                    Text(
+                        text = code,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isSelected) {
+                            LocalContentColor.current.copy(alpha = 0.88f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.74f)
+                        },
+                    )
+                },
             )
         }
     }
@@ -1980,7 +2052,6 @@ private fun CompactRowIconAction(
             .clip(CircleShape)
             .clickable(
                 role = Role.Button,
-                onClickLabel = contentDescription,
                 onClick = onClick,
             ),
     ) {
@@ -2001,7 +2072,7 @@ private fun FieldClearOverlayButton(
     modifier: Modifier = Modifier,
 ) {
     val labelLineHeightDp = with(LocalDensity.current) {
-        MaterialTheme.typography.labelMedium.lineHeight.toDp()
+        MaterialTheme.typography.bodyLarge.lineHeight.toDp()
     }
     val iconInset = (CLEAR_ICON_BUTTON_SIZE - CLEAR_ICON_SIZE) / 2
     val topPadding = (FIELD_VERTICAL_PADDING + (labelLineHeightDp - CLEAR_ICON_BUTTON_SIZE) / 2)
@@ -2040,6 +2111,7 @@ private fun InlineBorderlessInput(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    inputModifier: Modifier = Modifier,
     placeholder: String? = null,
     enabled: Boolean = true,
     singleLine: Boolean = true,
@@ -2049,30 +2121,17 @@ private fun InlineBorderlessInput(
     onKeyboardAction: KeyboardActionHandler? = null,
     inputTransformation: InputTransformation? = null,
 ) {
-    val textFieldState = rememberTextFieldState(initialText = value)
-    val latestValue by rememberUpdatedState(value)
-    val latestOnValueChange by rememberUpdatedState(onValueChange)
-
-    LaunchedEffect(value) {
-        if (textFieldState.text.toString() != value) {
-            textFieldState.setTextAndPlaceCursorAtEnd(value)
-        }
-    }
-
-    LaunchedEffect(textFieldState) {
-        snapshotFlow { textFieldState.text.toString() }.collect { current ->
-            if (current != latestValue) {
-                latestOnValueChange(current)
-            }
-        }
-    }
+    val textFieldState = rememberSyncedTextFieldState(
+        value = value,
+        onValueChange = onValueChange,
+    )
 
     val textColor = if (enabled) {
-        MaterialTheme.colorScheme.onSurface
+        MaterialTheme.colorScheme.onSurfaceVariant
     } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
     }
-    val textStyle = MaterialTheme.typography.bodyLarge.copy(color = textColor)
+    val textStyle = MaterialTheme.typography.bodyMedium.copy(color = textColor)
     val focusManager = LocalFocusManager.current
     val usesCustomAction = onKeyboardAction != null ||
         keyboardOptions.imeAction == ImeAction.Done ||
@@ -2099,85 +2158,139 @@ private fun InlineBorderlessInput(
         )
     }
 
-    BasicTextField(
-        state = textFieldState,
-        enabled = enabled,
-        lineLimits = lineLimits,
-        textStyle = textStyle,
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        keyboardOptions = keyboardOptions,
-        onKeyboardAction = effectiveKeyboardAction,
-        inputTransformation = inputTransformation,
-        decorator = { innerTextField ->
-            Box(
-                contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = INPUT_MIN_HEIGHT),
-            ) {
-                if (textFieldState.text.isEmpty() && !placeholder.isNullOrEmpty()) {
-                    Text(
-                        text = placeholder,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f),
-                        maxLines = if (singleLine) 1 else 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                innerTextField()
-            }
+    Surface(
+        shape = AperireTextFieldDefaults.Shape,
+        color = if (enabled) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = AperireTextFieldDefaults.DisabledContainerAlpha)
         },
         modifier = modifier,
-    )
+    ) {
+        BasicTextField(
+            state = textFieldState,
+            enabled = enabled,
+            lineLimits = lineLimits,
+            textStyle = textStyle,
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = keyboardOptions,
+            onKeyboardAction = effectiveKeyboardAction,
+            inputTransformation = inputTransformation,
+            decorator = { innerTextField ->
+                Box(
+                    contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = if (singleLine) 40.dp else INPUT_MIN_HEIGHT)
+                        .padding(
+                            horizontal = AperireTextFieldDefaults.StartPadding,
+                            vertical = if (singleLine) 8.dp else AperireTextFieldDefaults.MultiLineVerticalPadding,
+                        ),
+                ) {
+                    if (textFieldState.text.isEmpty() && !placeholder.isNullOrEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                alpha = AperireTextFieldDefaults.PlaceholderAlpha,
+                            ),
+                            maxLines = if (singleLine) 1 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    innerTextField()
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(inputModifier),
+        )
+    }
 }
 
 @Composable
-private fun FocusFilteredSuggestionRow(
-    visible: Boolean,
+private fun FieldSuggestionMenuButton(
     query: String,
     candidates: List<String>,
     onPick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    selectedValue: String? = null,
 ) {
     val trimmed = query.trim()
     val filtered = remember(trimmed, candidates) {
         if (candidates.isEmpty()) {
             emptyList()
         } else {
-            candidates
-                .asSequence()
-                .filter { !it.equals(trimmed, ignoreCase = true) }
-                .filter { trimmed.isEmpty() || it.contains(trimmed, ignoreCase = true) }
-                .take(6)
-                .toList()
-        }
-    }
-
-    AperireExpandableBlock(
-        expanded = visible && filtered.isNotEmpty(),
-        label = "metadata_focus_suggestions",
-    ) {
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(top = 6.dp),
-        ) {
-            items(filtered, key = { it }) { item ->
-                AperireSuggestionChip(
-                    label = item,
-                    onClick = { onPick(item) },
-                )
+            val isBlankOrExact = trimmed.isEmpty() || candidates.any { it.equals(trimmed, ignoreCase = true) }
+            val matched = if (isBlankOrExact) {
+                candidates
+            } else {
+                candidates.filter { it.contains(trimmed, ignoreCase = true) }.ifEmpty { candidates }
             }
+            matched.take(SUGGESTION_MENU_MAX_ITEMS)
+        }
+    }
+    if (filtered.isEmpty()) return
+
+    var expanded by remember { mutableStateOf(false) }
+    val dismissGuard = rememberAperireMenuToggleGuard()
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MotionTokens.SnappyNoBounceFloat,
+        label = "suggestion_menu_chevron_rotation",
+    )
+
+    Box(modifier = modifier) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(ROW_ACTION_BUTTON_SIZE)
+                .clip(CircleShape)
+                .aperireMenuToggleAnchor(dismissGuard) { expanded }
+                .clickable(
+                    role = Role.DropdownList,
+                    onClickLabel = stringResource(R.string.book_metadata_pick_suggestion),
+                    onClick = {
+                        if (dismissGuard.consumeShouldSuppress()) {
+                            expanded = false
+                        } else {
+                            expanded = !expanded
+                        }
+                    },
+                ),
+        ) {
+            Icon(
+                imageVector = AperireIcons.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.book_metadata_pick_suggestion),
+                tint = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(ROW_ACTION_ICON_SIZE)
+                    .graphicsLayer { rotationZ = chevronRotation },
+            )
+        }
+
+        AperirePopoverMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            alignment = PopoverAlignment.End,
+            width = SUGGESTION_POPOVER_WIDTH,
+            focusable = false,
+            onOutsideDismiss = { dismissGuard.onOutsideDismiss() },
+        ) {
+            AperireSingleChoiceMenuGroup(
+                options = filtered,
+                selectedOption = selectedValue?.trim().orEmpty(),
+                onSelect = { chosen ->
+                    dismissGuard.reset()
+                    expanded = false
+                    onPick(chosen)
+                },
+                labelProvider = { it },
+            )
         }
     }
 }
 
-private fun readClipboardText(context: Context): String? {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
-    val clip = clipboard.primaryClip ?: return null
-    if (clip.itemCount <= 0) return null
-    return clip.getItemAt(0).coerceToText(context)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-}
+private fun readClipboardText(context: Context): String? = context.readTextFromClipboard()
 
 // endregion

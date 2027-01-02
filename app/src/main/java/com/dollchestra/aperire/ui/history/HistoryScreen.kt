@@ -16,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -24,10 +25,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -59,8 +62,6 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireBotanicalAtmosphereBac
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBotanicalAtmosphereForeground
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDockScrollToTopEffect
-import com.dollchestra.aperire.ui.designsystem.kit.aperireTopEdgeFade
-import com.dollchestra.aperire.ui.designsystem.kit.headerFeatherScrollOffsetPx
 import com.dollchestra.aperire.ui.designsystem.kit.rememberAperireBotanicalAtmosphereState
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import kotlin.math.abs
@@ -152,8 +153,9 @@ fun HistoryContent(
     val latestTimeOfDay = remember(timeline) {
         timeline.firstOrNull()?.nodes?.firstOrNull()?.timeOfDay ?: ReadingTimeOfDay.Day
     }
-    var showCalendarSheet by remember { mutableStateOf(false) }
-    var calendarFocusedEpochDay by remember { mutableStateOf<Long?>(null) }
+    val hasHistory = timeline.any { it.nodes.isNotEmpty() }
+    var showCalendarDialog by rememberSaveable { mutableStateOf(false) }
+    var calendarFocusedEpochDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var handledCalendarOpenEpoch by remember { mutableLongStateOf(locatorState.calendarOpenEpoch) }
     var activeJumpJob by remember { mutableStateOf<Job?>(null) }
 
@@ -179,7 +181,7 @@ fun HistoryContent(
         if (locatorState.calendarOpenEpoch > handledCalendarOpenEpoch) {
             handledCalendarOpenEpoch = locatorState.calendarOpenEpoch
             calendarFocusedEpochDay = resolveFocusedEpochDay(listState, timeline)
-            showCalendarSheet = true
+            showCalendarDialog = hasHistory
         }
     }
 
@@ -245,9 +247,10 @@ fun HistoryContent(
         tier = AperireTopBarTier.Primary,
         actions = {
             IconButton(
+                enabled = hasHistory,
                 onClick = {
                     calendarFocusedEpochDay = resolveFocusedEpochDay(listState, timeline)
-                    showCalendarSheet = true
+                    showCalendarDialog = true
                 },
             ) {
                 Icon(
@@ -257,7 +260,6 @@ fun HistoryContent(
             }
             actions()
         },
-        featherEnabled = false,
         bottomInset = AperireBottomInset.MainFloatingBar,
         contentWidth = AperireContentWidth.Custom(AdaptiveBreakpoints.EditorialContentMaxWidth),
         contentHorizontalPadding = 0.dp,
@@ -274,13 +276,14 @@ fun HistoryContent(
                 state = listState,
                 contentPadding = contentPadding,
                 verticalArrangement = Arrangement.spacedBy(0.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .aperireTopEdgeFade(
-                        scrollOffsetPxProvider = { listState.headerFeatherScrollOffsetPx() },
-                    )
+                modifier = Modifier.fillMaxSize(),
             ) {
                 item(key = "history_stats_hero_card", contentType = "history_stats_hero_card") {
+                    val heroPinnable = LocalPinnableContainer.current
+                    DisposableEffect(heroPinnable) {
+                        val handle = heroPinnable?.pin()
+                        onDispose { handle?.release() }
+                    }
                     HistoryStatsHeroCard(
                         summary = statistics,
                         atmosphereState = atmosphereState,
@@ -339,16 +342,15 @@ fun HistoryContent(
         }
     }
 
-    if (showCalendarSheet) {
-        HistoryCalendarSheet(
+    if (showCalendarDialog && hasHistory) {
+        HistoryCalendarDialog(
             timeline = timeline,
-            focusedEpochDay = calendarFocusedEpochDay,
-            atmosphereTimeOfDay = latestTimeOfDay,
-            onJumpToDay = { targetEpochDay ->
-                showCalendarSheet = false
-                jumpToTimelineDay(targetEpochDay)
+            focusedDay = calendarFocusedEpochDay,
+            onDismiss = { showCalendarDialog = false },
+            onSelectDay = { day ->
+                showCalendarDialog = false
+                jumpToTimelineDay(day)
             },
-            onDismissRequest = { showCalendarSheet = false },
         )
     }
 
@@ -356,6 +358,7 @@ fun HistoryContent(
         AperireConfirmDialog(
             title = stringResource(R.string.book_purge_confirm_title),
             message = stringResource(R.string.book_purge_confirm_msg, targetBook.title),
+            icon = AperireIcons.DeleteForever,
             isDestructive = true,
             confirmText = stringResource(R.string.book_purge_record_action),
             onConfirm = {

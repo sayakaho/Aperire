@@ -41,6 +41,7 @@ import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.LocalBackupSettings
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDropdownItem
@@ -63,8 +64,7 @@ private object StorageSettingsDefaults {
     val RESTORE_MIME_TYPES = arrayOf("application/zip", "application/octet-stream", "*/*")
     val BACKUP_TIMESTAMP_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.US)
 
-    val SectionSpacing = 16.dp
-    val SectionHeaderBottomPadding = 6.dp
+    val SectionSpacing = AperireListSpacing.SettingsGroupGap
     val AutoBackupGroupSpacing = 8.dp
     val ButtonSpinnerSize = 16.dp
 }
@@ -209,7 +209,6 @@ fun StorageSettingsContent(
             item(key = "backup_header") {
                 AperireSectionHeader(
                     title = stringResource(R.string.data_backup_section_backup),
-                    modifier = Modifier.padding(bottom = StorageSettingsDefaults.SectionHeaderBottomPadding)
                 )
             }
             listGroup(
@@ -250,7 +249,6 @@ fun StorageSettingsContent(
             item(key = "auto_backup_header") {
                 AperireSectionHeader(
                     title = stringResource(R.string.data_backup_auto_title),
-                    modifier = Modifier.padding(bottom = StorageSettingsDefaults.SectionHeaderBottomPadding)
                 )
             }
             listGroup(
@@ -363,7 +361,6 @@ fun StorageSettingsContent(
             item(key = "cleanup_header") {
                 AperireSectionHeader(
                     title = stringResource(R.string.data_backup_section_cleanup),
-                    modifier = Modifier.padding(bottom = StorageSettingsDefaults.SectionHeaderBottomPadding)
                 )
             }
             listGroup(keyPrefix = "storage_cleanup") {
@@ -476,6 +473,7 @@ private fun StorageSettingsModalHost(
             AperireConfirmDialog(
                 title = stringResource(R.string.data_backup_clear_cache_title),
                 message = stringResource(R.string.data_backup_clear_cache_confirm),
+                icon = AperireIcons.CleaningServices,
                 isDestructive = false,
                 confirmText = stringResource(DesignSystemR.string.action_confirm),
                 dismissText = stringResource(DesignSystemR.string.action_cancel),
@@ -490,6 +488,7 @@ private fun StorageSettingsModalHost(
             AperireConfirmDialog(
                 title = stringResource(R.string.data_backup_clear_online_cache_title),
                 message = stringResource(R.string.data_backup_clear_online_cache_confirm),
+                icon = AperireIcons.CleaningServices,
                 isDestructive = false,
                 confirmText = stringResource(DesignSystemR.string.action_confirm),
                 dismissText = stringResource(DesignSystemR.string.action_cancel),
@@ -504,6 +503,7 @@ private fun StorageSettingsModalHost(
             AperireConfirmDialog(
                 title = stringResource(R.string.data_backup_clean_orphan_covers_title),
                 message = stringResource(R.string.data_backup_clean_covers_confirm),
+                icon = AperireIcons.CleaningServices,
                 isDestructive = false,
                 confirmText = stringResource(DesignSystemR.string.action_confirm),
                 dismissText = stringResource(DesignSystemR.string.action_cancel),

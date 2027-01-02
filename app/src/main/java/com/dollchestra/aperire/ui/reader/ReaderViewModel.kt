@@ -228,6 +228,16 @@ class ReaderViewModel(
     val activeBookId: Long
         get() = _activeBookId.value
 
+    @Volatile
+    private var activeBookResetEpoch: Long = if (bookId > 0L) repository.getProgressResetEpoch(bookId) else 0L
+
+    @Volatile
+    private var pendingExternalProgressReset: Boolean = false
+
+    private fun isProgressInvalidatedByExternalReset(targetBookId: Long = activeBookId): Boolean =
+        pendingExternalProgressReset ||
+            (targetBookId > 0L && repository.getProgressResetEpoch(targetBookId) != activeBookResetEpoch)
+
     val settings: StateFlow<ReadingSettings> = settingsStore.settingsState
 
     val bookmarks: StateFlow<List<Bookmark>> = _activeBookId
@@ -455,6 +465,15 @@ class ReaderViewModel(
         }
 
         viewModelScope.launch {
+            repository.progressResetEvents.collect { resetBookId ->
+                if (resetBookId > 0L && resetBookId == activeBookId) {
+                    saveProgressJob?.cancel()
+                    saveProgressJob = null
+                    pendingExternalProgressReset = true
+                }
+            }
+        }
+        viewModelScope.launch {
             var lastLayoutSignature: Int? = null
             settingsStore.settingsFlow.collect { readingSettings ->
                 val currentSig = readingSettings.computeLayoutSignature()
@@ -503,6 +522,27 @@ class ReaderViewModel(
     fun resumeReadingSession() {
         if (isEphemeralActive) return
         isReaderForegroundActive = true
+        if (isProgressInvalidatedByExternalReset()) {
+            val currentBookId = activeBookId
+            activeBookResetEpoch = repository.getProgressResetEpoch(currentBookId)
+            pendingExternalProgressReset = false
+            readTracker.restore(
+                chapterIndex = 0,
+                charOffset = 0,
+                chapterProgress = 0f,
+                progressPercent = 0f,
+                completedAt = null,
+            )
+            if (_uiState.value.chapters.isNotEmpty()) {
+                switchChapter(
+                    chapterIndex = 0,
+                    targetCharOffset = 0,
+                    targetChapterProgress = 0f,
+                    isJump = true,
+                    recordHistory = false,
+                )
+            }
+        }
         if (ttsState.value.isPlaying) return
         val now = clockMillis()
         when (val current = sessionState) {
@@ -539,12 +579,14 @@ class ReaderViewModel(
         if (isEphemeralActive) return
         isReaderForegroundActive = false
         val pauseNow = clockMillis()
-        tryCommitCurrentPositionOnSettle(pauseNow)?.let { progress ->
-            saveProgressJob?.cancel()
-            saveProgressJob = null
-            lastPersistTime = pauseNow
-            launchBackgroundIo("Failed to persist settled reading progress") {
-                repository.saveProgress(progress, force = true)
+        if (!isProgressInvalidatedByExternalReset()) {
+            tryCommitCurrentPositionOnSettle(pauseNow)?.let { progress ->
+                saveProgressJob?.cancel()
+                saveProgressJob = null
+                lastPersistTime = pauseNow
+                launchBackgroundIo("Failed to persist settled reading progress") {
+                    repository.saveProgress(progress, force = true)
+                }
             }
         }
         when (val current = sessionState) {
@@ -1358,6 +1400,31 @@ class ReaderViewModel(
         viewModelScope.launch { settingsStore.updateThemeMode(settings.value.themeMode.next()) }
     }
 
+    fun selectTheme(themeId: String) {
+        viewModelScope.launch { settingsStore.updateSelectedThemeId(themeId) }
+    }
+
+    fun updateFontSizeSp(fontSizeSp: Float) {
+        val current = settings.value
+        val clamped = fontSizeSp.coerceIn(ReadingSettings.MIN_FONT_SIZE_SP, ReadingSettings.MAX_FONT_SIZE_SP)
+        viewModelScope.launch {
+            settingsStore.updateTypographySliderSettings(
+                fontSizeSp = clamped,
+                fontWeight = current.fontWeight,
+                lineHeightMultiplier = current.lineHeightMultiplier,
+                paragraphSpacingDp = current.paragraphSpacingDp,
+                letterSpacingSp = current.letterSpacingSp,
+                wordSpacingSp = current.wordSpacingSp,
+                indentChars = current.indentChars,
+            )
+        }
+    }
+
+    fun cycleQuickFontPreset() {
+        val nextPreset = if (settings.value.fontPreset == "serif") "system" else "serif"
+        viewModelScope.launch { settingsStore.updateFontPreset(nextPreset) }
+    }
+
     fun updateDockActionOrder(order: List<ReaderDockAction>) {
         viewModelScope.launch { settingsStore.updateDockActionOrder(order) }
     }
@@ -1944,7 +2011,7 @@ class ReaderViewModel(
             }
         }
 
-        if (isEphemeralActive) return
+        if (isEphemeralActive || isProgressInvalidatedByExternalReset()) return
 
         val progress = buildReadingProgress(
             targetBookId = activeBookId,
@@ -1971,6 +2038,7 @@ class ReaderViewModel(
     }
 
     fun flushProgress() {
+        if (isProgressInvalidatedByExternalReset()) return
         tryCommitCurrentPositionOnSettle()
         val pending = currentReadingProgress() ?: return
         saveProgressJob?.cancel()
@@ -2192,6 +2260,8 @@ class ReaderViewModel(
         initialSeededSnapshot: SeededReadySnapshot?,
         loadGen: Long
     ) {
+        activeBookResetEpoch = if (targetBookId > 0L) repository.getProgressResetEpoch(targetBookId) else 0L
+        pendingExternalProgressReset = false
         loadBookJob?.cancel()
         loadBookJob = viewModelScope.launch {
             var readySnapshot: SeededReadySnapshot? = initialSeededSnapshot
@@ -2747,11 +2817,12 @@ class ReaderViewModel(
         val exitedBookId = _uiState.value.book?.id
         ttsController?.onReaderExited(exitedBookId)
         val wasEphemeral = isEphemeralActive
-        if (!wasEphemeral) {
+        val wasResetExternally = isProgressInvalidatedByExternalReset(exitedBookId ?: activeBookId)
+        if (!wasEphemeral && !wasResetExternally) {
             tryCommitCurrentPositionOnSettle()
         }
         val settledSession = if (wasEphemeral) null else settleReadingSessionOnClear()
-        val pending = if (wasEphemeral) null else currentReadingProgress()
+        val pending = if (wasEphemeral || wasResetExternally) null else currentReadingProgress()
         cancelTransientJobs(includeLoadAndSearch = false)
         autoTurnTimerJob?.cancel()
         autoTurnTimerJob = null

@@ -42,6 +42,7 @@ import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.components.rememberDateFormatter
+import com.dollchestra.aperire.ui.designsystem.theme.hapticClick
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -51,7 +52,7 @@ private const val MIN_MONTH_POPOVER_SPAN = 24L
 
 private object StatsYearPickerDefaults {
     val YearTileHeight = 64.dp
-    val TileCorner = 18.dp
+    val TileCorner = 16.dp
 }
 
 @Immutable
@@ -101,7 +102,6 @@ internal fun StatsDatePickerSheet(
             jumpLabel = if (isHistorical) stringResource(jumpLabelRes) else null,
             periodAccent = periodAccent,
             onJumpToCurrent = {
-                haptics.click()
                 onJumpToCurrent()
                 onDismissRequest()
             },
@@ -194,7 +194,7 @@ private fun PickerHeaderRow(
             BotanicalCalendarJumpPill(
                 label = jumpLabel,
                 accentPair = periodAccent,
-                onClick = onJumpToCurrent,
+                onClick = hapticClick(onJumpToCurrent),
             )
         }
     }

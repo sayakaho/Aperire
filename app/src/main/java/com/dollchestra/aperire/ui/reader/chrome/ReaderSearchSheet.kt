@@ -25,19 +25,12 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,9 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -77,7 +68,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -94,6 +84,9 @@ import com.dollchestra.aperire.ui.designsystem.kit.AnimatedAperireFab
 import com.dollchestra.aperire.ui.designsystem.kit.AperireChipSurfaceStyle
 import com.dollchestra.aperire.ui.designsystem.kit.AperireChipTone
 import com.dollchestra.aperire.ui.designsystem.kit.AperireFilterChip
+import com.dollchestra.aperire.ui.designsystem.kit.AperireIconButton
+import com.dollchestra.aperire.ui.designsystem.kit.AperireSearchField
+import com.dollchestra.aperire.ui.designsystem.kit.rememberSyncedTextFieldState
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTickerMotion
@@ -103,10 +96,11 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireSectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSheetDismissStyle
 import com.dollchestra.aperire.ui.designsystem.kit.defaultListContainerColor
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
-import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayout
+import com.dollchestra.aperire.ui.designsystem.theme.hapticClick
+import com.dollchestra.aperire.ui.designsystem.theme.hapticToggle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -207,22 +201,19 @@ fun ReaderSearchSheetContent(
     onSearchBarBoundsOnScreen: (Rect) -> Unit = {},
     hideSearchInputBar: Boolean = false,
 ) {
-    val haptics = AperireHaptics.current
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
-    val textFieldState = rememberTextFieldState(initialText = searchState.query)
-    val lastSyncedQuery = remember { arrayOf(searchState.query) }
+    val textFieldState = rememberSyncedTextFieldState(
+        value = searchState.query,
+        onValueChange = onQueryChange,
+    )
 
-    SearchQuerySyncEffects(
-        query = searchState.query,
+    SearchFocusEffects(
         hasQuery = searchState.hasQuery,
-        textFieldState = textFieldState,
-        lastSyncedQuery = lastSyncedQuery,
         focusRequester = focusRequester,
-        onQueryChange = onQueryChange
     )
 
     val rowIndex = remember(
@@ -259,19 +250,17 @@ fun ReaderSearchSheetContent(
             .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
         val currentView = LocalView.current
-        SearchInputBar(
-            textFieldState = textFieldState,
+        AperireSearchField(
+            state = textFieldState,
+            placeholder = stringResource(R.string.reader_search_placeholder),
+            clearContentDescription = stringResource(R.string.reader_search_clear),
+            focusRequester = focusRequester,
             onSubmit = {
                 focusManager.clearFocus(force = true)
                 keyboardController?.hide()
-                val currentText = textFieldState.text.toString()
-                lastSyncedQuery[0] = currentText
-                onSubmitQuery(currentText)
+                onSubmitQuery(textFieldState.text.toString())
             },
             onClear = {
-                haptics.click()
-                lastSyncedQuery[0] = ""
-                textFieldState.clearText()
                 onClearQuery()
                 try {
                     focusRequester.requestFocus()
@@ -279,14 +268,13 @@ fun ReaderSearchSheetContent(
                 }
                 keyboardController?.show()
             },
-            focusRequester = focusRequester,
             modifier = Modifier
                 .onGloballyPositioned { coords ->
                     computeBoundsOnScreen(currentView, coords)?.let(onSearchBarBoundsOnScreen)
                 }
                 .graphicsLayer {
                     alpha = if (hideSearchInputBar) 0f else 1f
-                }
+                },
         )
 
         SearchControlsRow(
@@ -313,21 +301,13 @@ fun ReaderSearchSheetContent(
                     SearchIdleSection(
                         recentQueries = searchState.recentQueries,
                         onSelectQuery = { query ->
-                            haptics.click()
                             focusManager.clearFocus(force = true)
                             keyboardController?.hide()
-                            lastSyncedQuery[0] = query
                             textFieldState.setTextAndPlaceCursorAtEnd(query)
                             onSubmitQuery(query)
                         },
-                        onRemoveQuery = { query ->
-                            haptics.click()
-                            onRemoveHistoryQuery(query)
-                        },
-                        onClearHistory = {
-                            haptics.click()
-                            onClearHistory()
-                        }
+                        onRemoveQuery = onRemoveHistoryQuery,
+                        onClearHistory = onClearHistory,
                     )
                 }
                 searchState.isSearching && !searchState.hasResults -> {
@@ -337,7 +317,6 @@ fun ReaderSearchSheetContent(
                     SearchEmptyResultsSection(
                         isCurrentChapterOnly = searchState.options.scope == BookSearchScope.CurrentChapter,
                         onSearchWholeBook = {
-                            haptics.click()
                             onUpdateOptions(searchState.options.copy(scope = BookSearchScope.WholeBook))
                         }
                     )
@@ -350,13 +329,11 @@ fun ReaderSearchSheetContent(
                         listState = listState,
                         onRequestChapterMatches = onRequestChapterMatches,
                         onSelectMatch = { match ->
-                            haptics.click()
                             focusManager.clearFocus(force = true)
                             keyboardController?.hide()
                             onSelectMatch(match)
                         },
                         onLocateAnchor = { targetIdx ->
-                            haptics.click()
                             userScrolledList = true
                             coroutineScope.launch { listState.animateScrollToItem(targetIdx) }
                         }
@@ -368,34 +345,13 @@ fun ReaderSearchSheetContent(
 }
 
 @Composable
-private fun SearchQuerySyncEffects(
-    query: String,
+private fun SearchFocusEffects(
     hasQuery: Boolean,
-    textFieldState: TextFieldState,
-    lastSyncedQuery: Array<String>,
     focusRequester: FocusRequester,
-    onQueryChange: (String) -> Unit
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    val latestOnQueryChange by rememberUpdatedState(onQueryChange)
 
-    LaunchedEffect(query) {
-        if (query != lastSyncedQuery[0]) {
-            lastSyncedQuery[0] = query
-            if (textFieldState.text.toString() != query) {
-                textFieldState.setTextAndPlaceCursorAtEnd(query)
-            }
-        }
-    }
-    LaunchedEffect(textFieldState) {
-        snapshotFlow { textFieldState.text.toString() }.collect { current ->
-            if (current != lastSyncedQuery[0]) {
-                lastSyncedQuery[0] = current
-                latestOnQueryChange(current)
-            }
-        }
-    }
     LaunchedEffect(Unit) {
         if (!hasQuery) {
             try {
@@ -465,7 +421,6 @@ fun ReaderSearchDockContent(
     onCloseSearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptics = AperireHaptics.current
     val total = searchState.totalMatchCount
     val activePos = if (total > 0 && searchState.activeGlobalIndex in 0 until total) {
         searchState.activeGlobalIndex + 1
@@ -490,11 +445,9 @@ fun ReaderSearchDockContent(
                 .clip(PillShape)
                 .clickable(
                     role = Role.Button,
-                    onClickLabel = stringResource(R.string.reader_search_open_results)
-                ) {
-                    haptics.click()
-                    onOpenSheet()
-                }
+                    onClickLabel = stringResource(R.string.reader_search_open_results),
+                    onClick = hapticClick(onOpenSheet),
+                )
                 .padding(horizontal = 8.dp)
         ) {
             Icon(
@@ -533,11 +486,8 @@ fun ReaderSearchDockContent(
             }
         }
 
-        IconButton(
-            onClick = {
-                haptics.click()
-                onPrevMatch()
-            },
+        AperireIconButton(
+            onClick = onPrevMatch,
             enabled = canStep,
             modifier = Modifier.size(48.dp)
         ) {
@@ -553,11 +503,8 @@ fun ReaderSearchDockContent(
             )
         }
 
-        IconButton(
-            onClick = {
-                haptics.click()
-                onNextMatch()
-            },
+        AperireIconButton(
+            onClick = onNextMatch,
             enabled = canStep,
             modifier = Modifier.size(48.dp)
         ) {
@@ -573,11 +520,8 @@ fun ReaderSearchDockContent(
             )
         }
 
-        IconButton(
-            onClick = {
-                haptics.click()
-                onCloseSearch()
-            },
+        AperireIconButton(
+            onClick = onCloseSearch,
             modifier = Modifier.size(48.dp)
         ) {
             Icon(
@@ -616,80 +560,7 @@ fun ReaderSearchMiniBar(
 
 // endregion
 
-// region 2. 输入栏、范围开关与结果摘要
-
-@Composable
-private fun SearchInputBar(
-    textFieldState: TextFieldState,
-    onSubmit: () -> Unit,
-    onClear: () -> Unit,
-    focusRequester: FocusRequester,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = PillShape,
-        color = defaultListContainerColor(),
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .height(46.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 14.dp, end = 6.dp)
-        ) {
-            Icon(
-                imageVector = AperireIcons.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-            Box(
-                contentAlignment = Alignment.CenterStart,
-                modifier = Modifier.weight(1f)
-            ) {
-                if (textFieldState.text.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.reader_search_placeholder),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                BasicTextField(
-                    state = textFieldState,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    onKeyboardAction = { onSubmit() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester)
-                )
-            }
-            if (textFieldState.text.isNotEmpty()) {
-                IconButton(
-                    onClick = onClear,
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = AperireIcons.Close,
-                        contentDescription = stringResource(R.string.reader_search_clear),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-    }
-}
+// region 2. 范围开关与结果摘要
 
 @Composable
 private fun SearchControlsRow(
@@ -697,7 +568,6 @@ private fun SearchControlsRow(
     onUpdateOptions: (BookSearchOptions) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptics = AperireHaptics.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -744,7 +614,6 @@ private fun SearchControlsRow(
                 contentDescription = stringResource(R.string.reader_search_match_case),
                 selected = options.matchCase,
                 onToggle = {
-                    haptics.toggle(!options.matchCase)
                     onUpdateOptions(options.copy(matchCase = !options.matchCase))
                 }
             )
@@ -753,7 +622,6 @@ private fun SearchControlsRow(
                 contentDescription = stringResource(R.string.reader_search_whole_word),
                 selected = options.wholeWord,
                 onToggle = {
-                    haptics.toggle(!options.wholeWord)
                     onUpdateOptions(options.copy(wholeWord = !options.wholeWord))
                 }
             )
@@ -789,7 +657,7 @@ private fun SearchOptionIconToggle(
     )
 
     Surface(
-        onClick = onToggle,
+        onClick = hapticToggle(selected, onToggle),
         shape = SearchSheetTokens.OptionToggleShape,
         color = containerColor,
         contentColor = contentColor,
@@ -972,7 +840,7 @@ private fun SearchIdleSection(
                 )
             }
             TextButton(
-                onClick = onClearHistory,
+                onClick = hapticClick(onClearHistory),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Text(
@@ -997,7 +865,7 @@ private fun SearchIdleSection(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .clickable(role = Role.Button) { onSelectQuery(recent) }
+                            .clickable(role = Role.Button, onClick = hapticClick { onSelectQuery(recent) })
                             .padding(start = 12.dp, end = 4.dp)
                     ) {
                         Text(
@@ -1008,7 +876,7 @@ private fun SearchIdleSection(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 180.dp)
                         )
-                        IconButton(
+                        AperireIconButton(
                             onClick = { onRemoveQuery(recent) },
                             modifier = Modifier.size(26.dp)
                         ) {
@@ -1069,7 +937,7 @@ private fun SearchEmptyResultsSection(
         )
         if (isCurrentChapterOnly) {
             Spacer(modifier = Modifier.height(14.dp))
-            FilledTonalButton(onClick = onSearchWholeBook) {
+            FilledTonalButton(onClick = hapticClick(onSearchWholeBook)) {
                 Text(text = stringResource(R.string.reader_search_try_whole_book))
             }
         }
@@ -1317,7 +1185,7 @@ private fun SearchMatchRow(
             .fillMaxWidth()
             .clip(shape)
             .background(containerColor)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, onClick = hapticClick(onClick))
             .then(if (isActive) Modifier.semantics { selected = true } else Modifier)
             .heightIn(min = SearchSheetTokens.MatchRowMinHeight)
             .padding(horizontal = 16.dp, vertical = 12.dp)

@@ -16,148 +16,34 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
-import com.dollchestra.aperire.ui.designsystem.kit.AperireButtonGroup
-import com.dollchestra.aperire.ui.designsystem.kit.AperireButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateTone
-import com.dollchestra.aperire.ui.designsystem.kit.defaultListContainerColor
-import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
+import com.dollchestra.aperire.ui.designsystem.theme.HoverStateLayerShape
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.hapticClick
 
 internal const val REMOTE_LOOKUP_SHEET_HEIGHT_FRACTION = 0.85f
-private val SEARCH_BAR_HEIGHT = 46.dp
 private val SUGGESTION_CHIP_HEIGHT = 30.dp
 private val SUGGESTION_CHIP_MAX_WIDTH = 180.dp
-
-@Composable
-internal fun RemoteLookupSearchBar(
-    query: String,
-    placeholder: String,
-    clearContentDescription: String,
-    onQueryChange: (String) -> Unit,
-    onSubmit: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    val haptics = AperireHaptics.current
-    val textFieldState = rememberTextFieldState(initialText = query)
-    val lastSyncedQuery = remember { arrayOf(query) }
-    val latestOnQueryChange by rememberUpdatedState(onQueryChange)
-
-    LaunchedEffect(query) {
-        if (query != lastSyncedQuery[0]) {
-            lastSyncedQuery[0] = query
-            if (textFieldState.text.toString() != query) {
-                textFieldState.setTextAndPlaceCursorAtEnd(query)
-            }
-        }
-    }
-    LaunchedEffect(textFieldState) {
-        snapshotFlow { textFieldState.text.toString() }.collect { current ->
-            if (current != lastSyncedQuery[0]) {
-                lastSyncedQuery[0] = current
-                latestOnQueryChange(current)
-            }
-        }
-    }
-
-    Surface(
-        shape = PillShape,
-        color = defaultListContainerColor(),
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .height(SEARCH_BAR_HEIGHT),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 14.dp, end = 6.dp),
-        ) {
-            Icon(
-                imageVector = AperireIcons.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-            )
-            Box(
-                contentAlignment = Alignment.CenterStart,
-                modifier = Modifier.weight(1f),
-            ) {
-                if (textFieldState.text.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                BasicTextField(
-                    state = textFieldState,
-                    enabled = enabled,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    onKeyboardAction = { onSubmit() },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (textFieldState.text.isNotEmpty()) {
-                IconButton(
-                    onClick = {
-                        haptics.click()
-                        lastSyncedQuery[0] = ""
-                        textFieldState.clearText()
-                        onQueryChange("")
-                    },
-                    enabled = enabled,
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Icon(
-                        imageVector = AperireIcons.Close,
-                        contentDescription = clearContentDescription,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-    }
-}
 
 @Composable
 internal fun RemoteLookupSuggestedQueriesRow(
@@ -173,7 +59,6 @@ internal fun RemoteLookupSuggestedQueriesRow(
     }
     if (filtered.isEmpty()) return
 
-    val haptics = AperireHaptics.current
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier.fillMaxWidth(),
@@ -186,10 +71,7 @@ internal fun RemoteLookupSuggestedQueriesRow(
                     .height(SUGGESTION_CHIP_HEIGHT)
                     .widthIn(max = SUGGESTION_CHIP_MAX_WIDTH)
                     .clip(PillShape)
-                    .clickable(enabled = enabled) {
-                        haptics.click()
-                        onSelectSuggestion(suggestion)
-                    },
+                    .clickable(enabled = enabled, onClick = hapticClick { onSelectSuggestion(suggestion) }),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -217,16 +99,41 @@ internal fun <T> RemoteLookupSourceSwitcher(
     enabled: Boolean = true,
     label: @Composable (T) -> String,
 ) {
-    AperireButtonGroup(
-        items = sources,
-        selectedItem = selectedSource,
-        onSelectItem = onSelectSource,
-        variant = AperireButtonGroupVariant.Scrollable,
-        enabled = enabled,
-        containerColor = defaultListContainerColor(),
-        itemLabel = label,
+    if (sources.isEmpty()) return
+    val selectedIndex = sources.indexOf(selectedSource).coerceAtLeast(0)
+    PrimaryTabRow(
+        selectedTabIndex = selectedIndex,
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.primary,
+        divider = {
+            HorizontalDivider(
+                thickness = 0.8.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            )
+        },
         modifier = modifier.fillMaxWidth(),
-    )
+    ) {
+        sources.forEach { source ->
+            val isSelected = source == selectedSource
+            Tab(
+                selected = isSelected,
+                enabled = enabled,
+                onClick = hapticClick { onSelectSource(source) },
+                modifier = Modifier.clip(HoverStateLayerShape),
+                selectedContentColor = MaterialTheme.colorScheme.primary,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = {
+                    Text(
+                        text = label(source),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+        }
+    }
 }
 
 @Composable

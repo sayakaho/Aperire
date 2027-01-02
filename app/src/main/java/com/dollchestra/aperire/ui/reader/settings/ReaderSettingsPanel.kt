@@ -1,15 +1,19 @@
 package com.dollchestra.aperire.ui.reader.settings
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,10 +27,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -34,24 +39,18 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.WritingMode
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.reader.chrome.ReaderPanelTabs
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
-import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayout
 import com.dollchestra.aperire.ui.designsystem.kit.AperireAdaptiveSheetEdge
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSheetDrillDownHost
-import com.dollchestra.aperire.ui.designsystem.kit.AperireDirectionalSwitchContent
-import com.dollchestra.aperire.ui.designsystem.kit.AperireSwitchTransition
-import com.dollchestra.aperire.ui.designsystem.icons.AnimatedControlsIcon
-import com.dollchestra.aperire.ui.designsystem.icons.AnimatedPageThemeIcon
-import com.dollchestra.aperire.ui.designsystem.icons.AnimatedTypographyIcon
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDockScrollToTopController
-import com.dollchestra.aperire.ui.designsystem.kit.AperireDockTabItem
-import com.dollchestra.aperire.ui.designsystem.kit.AperireDockSurface
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSliderPeekController
-import com.dollchestra.aperire.ui.designsystem.kit.fadeDuringSliderPeek
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTabPager
 import com.dollchestra.aperire.ui.designsystem.kit.rememberAperireDockScrollToTopController
+import com.dollchestra.aperire.ui.designsystem.theme.hapticClick
 
 enum class ReaderSettingsCategory(
     @get:StringRes val titleRes: Int,
@@ -319,12 +318,8 @@ fun ReaderSettingsPanel(
     contentPadding: PaddingValues = PaddingValues(
         start = 16.dp,
         end = 16.dp,
-        top = 8.dp,
-        bottom = if (showBottomDock) {
-            AperireDockMetrics.Height + bottomDockMargin + 16.dp
-        } else {
-            16.dp
-        }
+        top = 10.dp,
+        bottom = 20.dp,
     )
 ) {
     val typographyScrollController = rememberAperireDockScrollToTopController()
@@ -344,15 +339,36 @@ fun ReaderSettingsPanel(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        AperireDirectionalSwitchContent(
-            targetState = selectedCategory,
-            orderedItems = ReaderSettingsCategory.entries,
-            transition = AperireSwitchTransition.SharedAxis(clip = false),
-            animateSize = false,
-            label = "reader_settings_category_switch",
-            modifier = Modifier.fillMaxSize()
+    Column(modifier = modifier.fillMaxSize()) {
+        if (showBottomDock) {
+            ReaderSettingsTopTabs(
+                selectedCategory = selectedCategory,
+                onCategorySelected = { category ->
+                    if (category == selectedCategory) {
+                        dispatchScrollToTop()
+                    } else {
+                        onCategorySelected(category)
+                    }
+                },
+            )
+        }
+
+        val latestOnScrollRemainingPx by rememberUpdatedState(onScrollRemainingPx)
+        AperireTabPager(
+            selectedTab = selectedCategory,
+            tabs = ReaderSettingsCategory.entries,
+            beyondViewportPageCount = 1,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
         ) { category ->
+            val pageScrollRemainingPx = remember(category) {
+                { px: Float ->
+                    if (currentCategory == category) {
+                        latestOnScrollRemainingPx(px)
+                    }
+                }
+            }
             when (category) {
                 ReaderSettingsCategory.Typography -> {
                     ReaderTypographySettings(
@@ -363,7 +379,7 @@ fun ReaderSettingsPanel(
                         contentPadding = contentPadding,
                         listState = listStateForCategory?.invoke(category) ?: rememberLazyListState(),
                         scrollToTopController = typographyScrollController,
-                        onScrollRemainingPx = onScrollRemainingPx,
+                        onScrollRemainingPx = pageScrollRemainingPx,
                     )
                 }
                 ReaderSettingsCategory.PageTheme -> {
@@ -373,7 +389,7 @@ fun ReaderSettingsPanel(
                         contentPadding = contentPadding,
                         listState = listStateForCategory?.invoke(category) ?: rememberLazyListState(),
                         scrollToTopController = pageThemeScrollController,
-                        onScrollRemainingPx = onScrollRemainingPx,
+                        onScrollRemainingPx = pageScrollRemainingPx,
                     )
                 }
                 ReaderSettingsCategory.Controls -> {
@@ -385,76 +401,28 @@ fun ReaderSettingsPanel(
                         contentPadding = contentPadding,
                         listState = listStateForCategory?.invoke(category) ?: rememberLazyListState(),
                         scrollToTopController = controlsScrollController,
-                        onScrollRemainingPx = onScrollRemainingPx,
+                        onScrollRemainingPx = pageScrollRemainingPx,
                     )
                 }
             }
-        }
-
-        if (showBottomDock) {
-            ReaderSettingsDock(
-                selectedCategory = selectedCategory,
-                onCategorySelected = { category ->
-                    if (category == selectedCategory) {
-                        dispatchScrollToTop()
-                    } else {
-                        onCategorySelected(category)
-                    }
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = bottomDockMargin)
-            )
         }
     }
 }
 
 @Composable
-internal fun ReaderSettingsDock(
+internal fun ReaderSettingsTopTabs(
     selectedCategory: ReaderSettingsCategory,
     onCategorySelected: (ReaderSettingsCategory) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    AperireDockSurface(
-        modifier = modifier.fadeDuringSliderPeek(shadowBleed = AperireShadowLevel.Floating),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-            ReaderSettingsCategory.entries.forEach { category ->
-                val isSelected = category == selectedCategory
-                val categoryTitle = stringResource(category.titleRes)
-                AperireDockTabItem(
-                    title = categoryTitle,
-                    isSelected = isSelected,
-                    onClick = { onCategorySelected(category) }
-                ) { tintProvider, reselectTick ->
-                    when (category) {
-                        ReaderSettingsCategory.Typography -> AnimatedTypographyIcon(
-                            isSelected = isSelected,
-                            tintProvider = tintProvider,
-                            contentDescription = categoryTitle,
-                            pulseTick = reselectTick,
-                        )
-                        ReaderSettingsCategory.PageTheme -> AnimatedPageThemeIcon(
-                            isSelected = isSelected,
-                            tintProvider = tintProvider,
-                            contentDescription = categoryTitle,
-                            pulseTick = reselectTick,
-                        )
-                        ReaderSettingsCategory.Controls -> AnimatedControlsIcon(
-                            isSelected = isSelected,
-                            tintProvider = tintProvider,
-                            contentDescription = categoryTitle,
-                            pulseTick = reselectTick,
-                        )
-                    }
-                }
-            }
-        }
-    }
+    ReaderPanelTabs(
+        tabs = ReaderSettingsCategory.entries,
+        selected = selectedCategory,
+        modifier = modifier,
+        label = { stringResource(it.titleRes) },
+        icon = { it.icon },
+        onSelect = onCategorySelected,
+    )
 }
 
 /**

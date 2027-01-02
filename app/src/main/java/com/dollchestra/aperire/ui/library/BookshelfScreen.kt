@@ -26,6 +26,9 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -54,6 +57,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.node.Ref
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -82,7 +86,6 @@ import com.dollchestra.aperire.domain.library.BookshelfSubGroupStyle
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
-import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.category.CategoryAssignmentDialog
 import com.dollchestra.aperire.ui.components.category.CategoryBooksPickerSheet
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
@@ -108,16 +111,16 @@ import com.dollchestra.aperire.ui.components.book.BookCardStyle
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.components.currentJavaLocale
-import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.NavigationEventTransitionState
-import androidx.navigationevent.compose.rememberNavigationEventState
+import com.dollchestra.aperire.ui.designsystem.kit.PredictiveBackProgressState
 import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
+import com.dollchestra.aperire.ui.designsystem.kit.rememberPredictiveBackProgressState
 import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -131,6 +134,29 @@ private const val BOOKSHELF_CATEGORY_PAGER_SETTLE_EPSILON = 0.005f
 private const val BOOKSHELF_REVEAL_DURATION_MS = 680
 private const val BOOKSHELF_REVEAL_SCROLL_DISMISS_MS = 180
 private val BOOKSHELF_REVEAL_EASING = CubicBezierEasing(0.30f, 0.05f, 0.65f, 1.0f)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun rememberBookshelfTopBarBehavior(selecting: Boolean): TopAppBarScrollBehavior {
+    val state = rememberTopAppBarState()
+    val scrolling = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = state)
+    val pinned = TopAppBarDefaults.pinnedScrollBehavior(state = state)
+    var previousFraction by remember(state) { mutableStateOf<Float?>(null) }
+    LaunchedEffect(selecting, state) {
+        if (!selecting && previousFraction == null) return@LaunchedEffect
+        // Material establishes the collapse range only after measuring the large title.
+        snapshotFlow { state.heightOffsetLimit }.first { it > -Float.MAX_VALUE && it < 0f }
+        if (previousFraction == null) previousFraction = state.collapsedFraction
+        val target = if (selecting) 1f else previousFraction ?: 0f
+        animate(
+            initialValue = state.collapsedFraction,
+            targetValue = target,
+            animationSpec = MotionTokens.SnappyNoBounceFloat,
+        ) { fraction, _ -> state.heightOffset = state.heightOffsetLimit * fraction }
+        if (!selecting) previousFraction = null
+    }
+    return if (selecting || previousFraction != null) pinned else scrolling
+}
 
 sealed interface BookshelfAction {
     data class OpenBook(val bookId: Long, val chapterIndex: Int?, val isCover: Boolean) : BookshelfAction
@@ -163,6 +189,8 @@ sealed interface BookshelfAction {
         val pinned: Boolean
     ) : BookshelfAction
     data class DeleteBooks(val bookIds: Set<Long>) : BookshelfAction
+    data class MarkBooksAsFinished(val bookIds: Set<Long>) : BookshelfAction
+    data class ResetBooksProgress(val bookIds: Set<Long>) : BookshelfAction
     data class SetViewMode(val viewMode: BookshelfViewMode) : BookshelfAction
     data class SetGroupBy(val groupBy: BookshelfGroupBy) : BookshelfAction
     data class SetSubGroupBy(val subGroupBy: BookshelfGroupBy) : BookshelfAction
@@ -211,6 +239,14 @@ internal sealed interface BookshelfModal {
         }
     }
 
+    data class ResetProgressConfirm(val bookIds: Set<Long>) : BookshelfModal {
+        init {
+            require(bookIds.isNotEmpty()) {
+                "ResetProgressConfirm requires non-empty bookIds"
+            }
+        }
+    }
+
     data class UploadToCloud(val bookIds: Set<Long>) : BookshelfModal {
         init {
             require(bookIds.isNotEmpty()) {
@@ -233,7 +269,9 @@ internal sealed interface BookshelfModal {
 
 internal data class BookshelfInteractionState(
     val selectedBookIds: Set<Long> = emptySet(),
-    val activeModal: BookshelfModal = BookshelfModal.None
+    val activeModal: BookshelfModal = BookshelfModal.None,
+    // Captures the selection active before tapping "Select All" so tapping "Deselect All" restores it instead of exiting multi-select.
+    val preSelectAllBookIds: Set<Long>? = null,
 ) {
     val isInSelectionMode: Boolean get() = selectedBookIds.isNotEmpty()
 }
@@ -242,9 +280,15 @@ internal fun BookshelfInteractionState.reconcile(
     validBookIds: Set<Long>
 ): BookshelfInteractionState {
     val prunedSelection = selectedBookIds.intersect(validBookIds)
+    val prunedPreSelectAll = if (prunedSelection.isEmpty()) {
+        null
+    } else {
+        preSelectAllBookIds?.intersect(validBookIds)?.takeIf { it.isNotEmpty() }
+    }
     return BookshelfInteractionState(
         selectedBookIds = prunedSelection,
         activeModal = reconcileBookshelfModal(activeModal, validBookIds, prunedSelection),
+        preSelectAllBookIds = prunedPreSelectAll,
     )
 }
 
@@ -264,6 +308,9 @@ private fun reconcileBookshelfModal(
     is BookshelfModal.DeleteConfirm ->
         modal.bookIds.intersect(prunedSelection).takeIf { it.isNotEmpty() }
             ?.let(BookshelfModal::DeleteConfirm) ?: BookshelfModal.None
+    is BookshelfModal.ResetProgressConfirm ->
+        modal.bookIds.intersect(prunedSelection).takeIf { it.isNotEmpty() }
+            ?.let(BookshelfModal::ResetProgressConfirm) ?: BookshelfModal.None
     is BookshelfModal.UploadToCloud ->
         modal.bookIds.intersect(prunedSelection).takeIf { it.isNotEmpty() }
             ?.let(BookshelfModal::UploadToCloud) ?: BookshelfModal.None
@@ -287,7 +334,8 @@ private fun reconcileAddCategoryModal(
 }
 
 private fun BookshelfInteractionState.withUpdatedSelection(
-    nextSelected: Set<Long>
+    nextSelected: Set<Long>,
+    nextPreSelectAll: Set<Long>? = null,
 ): BookshelfInteractionState {
     val nextModal = when (val modal = activeModal) {
         BookshelfModal.None -> BookshelfModal.None
@@ -299,12 +347,14 @@ private fun BookshelfInteractionState.withUpdatedSelection(
         }
         is BookshelfModal.CategoryAssignment,
         is BookshelfModal.DeleteConfirm,
+        is BookshelfModal.ResetProgressConfirm,
         is BookshelfModal.UploadToCloud,
         is BookshelfModal.MergeGroups -> BookshelfModal.None
     }
     return BookshelfInteractionState(
         selectedBookIds = nextSelected,
-        activeModal = nextModal
+        activeModal = nextModal,
+        preSelectAllBookIds = nextPreSelectAll,
     )
 }
 
@@ -336,8 +386,16 @@ internal fun BookshelfInteractionState.toggleSelectAll(targetBooks: List<Book>):
     val targetIds = targetBooks.map { it.id }.toSet()
     if (targetIds.isEmpty()) return clearSelection()
     val allSelected = targetIds.all { it in selectedBookIds }
-    val nextSelected = if (allSelected) emptySet() else targetIds
-    return withUpdatedSelection(nextSelected)
+    return if (allSelected) {
+        val restored = preSelectAllBookIds
+            ?.intersect(targetIds)
+            ?.takeIf { it.isNotEmpty() && it != targetIds }
+            ?: emptySet()
+        withUpdatedSelection(nextSelected = restored, nextPreSelectAll = null)
+    } else {
+        val snapshot = selectedBookIds.intersect(targetIds).takeIf { it.isNotEmpty() }
+        withUpdatedSelection(nextSelected = targetIds, nextPreSelectAll = snapshot)
+    }
 }
 
 internal fun BookshelfInteractionState.clearSelection(): BookshelfInteractionState =
@@ -373,7 +431,8 @@ internal fun BookshelfInteractionState.openCategoryAssignment(
     if (snapshot.isEmpty()) return clearSelection()
     return BookshelfInteractionState(
         selectedBookIds = snapshot,
-        activeModal = BookshelfModal.CategoryAssignment(snapshot)
+        activeModal = BookshelfModal.CategoryAssignment(snapshot),
+        preSelectAllBookIds = preSelectAllBookIds?.intersect(snapshot)?.takeIf { it.isNotEmpty() },
     )
 }
 
@@ -388,7 +447,24 @@ internal fun BookshelfInteractionState.openDeleteConfirm(
     if (snapshot.isEmpty()) return clearSelection()
     return BookshelfInteractionState(
         selectedBookIds = snapshot,
-        activeModal = BookshelfModal.DeleteConfirm(snapshot)
+        activeModal = BookshelfModal.DeleteConfirm(snapshot),
+        preSelectAllBookIds = preSelectAllBookIds?.intersect(snapshot)?.takeIf { it.isNotEmpty() },
+    )
+}
+
+internal fun BookshelfInteractionState.openResetProgressConfirm(
+    validBookIds: Set<Long>? = null
+): BookshelfInteractionState {
+    val snapshot = if (validBookIds != null) {
+        selectedBookIds.intersect(validBookIds)
+    } else {
+        selectedBookIds
+    }
+    if (snapshot.isEmpty()) return clearSelection()
+    return BookshelfInteractionState(
+        selectedBookIds = snapshot,
+        activeModal = BookshelfModal.ResetProgressConfirm(snapshot),
+        preSelectAllBookIds = preSelectAllBookIds?.intersect(snapshot)?.takeIf { it.isNotEmpty() },
     )
 }
 
@@ -610,8 +686,6 @@ fun BookshelfScreen(
     onNavigateToCategoryManagement: () -> Unit = {},
     onOpenTransfers: () -> Unit = {},
     onOpenAccounts: () -> Unit = {},
-    darkMode: DarkModePreference = DarkModePreference.System,
-    onToggleTheme: (Offset) -> Unit = {},
     transferAction: @Composable RowScope.() -> Unit = {},
     onInitialRevealComplete: () -> Unit = {},
     onSelectionModeChange: (Boolean) -> Unit = {},
@@ -743,6 +817,26 @@ fun BookshelfScreen(
                         )
                     }
                 }
+                is BookshelfAction.MarkBooksAsFinished -> {
+                    val count = action.bookIds.size
+                    viewModel.markBooksAsFinished(action.bookIds)
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(
+                            resources.getQuantityString(R.plurals.bookshelf_mark_finished_batch_success, count, count),
+                            withDismissAction = true
+                        )
+                    }
+                }
+                is BookshelfAction.ResetBooksProgress -> {
+                    val count = action.bookIds.size
+                    viewModel.resetBooksProgress(action.bookIds)
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(
+                            resources.getQuantityString(R.plurals.bookshelf_reset_progress_batch_success, count, count),
+                            withDismissAction = true
+                        )
+                    }
+                }
                 is BookshelfAction.SetViewMode -> viewModel.setViewMode(action.viewMode)
                 is BookshelfAction.SetGroupBy -> viewModel.setGroupBy(action.groupBy)
                 is BookshelfAction.SetSubGroupBy -> viewModel.setSubGroupBy(action.subGroupBy)
@@ -765,8 +859,6 @@ fun BookshelfScreen(
     BookshelfContent(
         uiState = uiState,
         onAction = onBookshelfAction,
-        darkMode = darkMode,
-        onToggleTheme = onToggleTheme,
         transferAction = transferAction,
         snackbarHostState = snackbarHostState,
         getCategoriesForBook = getCategoriesForBook,
@@ -801,8 +893,6 @@ fun BookshelfContent(
     onNavigateToImport: () -> Unit = {},
     onOpenTransfers: () -> Unit = {},
     onOpenAccounts: () -> Unit = {},
-    darkMode: DarkModePreference = DarkModePreference.System,
-    onToggleTheme: (Offset) -> Unit = {},
     transferAction: @Composable RowScope.() -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     getCategoriesForBook: (Long) -> Flow<List<Category>> = { emptyFlow() },
@@ -927,14 +1017,14 @@ fun BookshelfContent(
     val mergeableSourceItems = if (currentPrimaryGroup == null) uiState.displayItems else primaryGroupSubItems
 
     // 缓存最后一次激活的各层分组与条目快照（非响应式引用），退出动画期间零重算且不闪白。
-    val cachedPrimaryGroupRef = remember { LastNonNullRef<BookGroup>() }
-    val cachedPrimarySubItemsRef = remember { LastNonNullRef<List<BookshelfDisplayItem>>() }
+    val cachedPrimaryGroupRef = remember { Ref<BookGroup>() }
+    val cachedPrimarySubItemsRef = remember { Ref<List<BookshelfDisplayItem>>() }
     if (currentPrimaryGroup != null) {
         cachedPrimaryGroupRef.value = currentPrimaryGroup
         cachedPrimarySubItemsRef.value = primaryGroupSubItems
     }
-    val cachedSecondaryGroupRef = remember { LastNonNullRef<BookGroup>() }
-    val cachedSecondaryItemsRef = remember { LastNonNullRef<List<BookshelfDisplayItem>>() }
+    val cachedSecondaryGroupRef = remember { Ref<BookGroup>() }
+    val cachedSecondaryItemsRef = remember { Ref<List<BookshelfDisplayItem>>() }
     if (currentSecondaryGroup != null) {
         cachedSecondaryGroupRef.value = currentSecondaryGroup
         cachedSecondaryItemsRef.value = secondaryGroupItems
@@ -942,8 +1032,8 @@ fun BookshelfContent(
         cachedSecondaryGroupRef.value = null
         cachedSecondaryItemsRef.value = null
     }
-    val cachedActiveGroupRef = remember { LastNonNullRef<BookGroup>() }
-    val cachedParentGroupNameRef = remember { LastNonNullRef<String>() }
+    val cachedActiveGroupRef = remember { Ref<BookGroup>() }
+    val cachedParentGroupNameRef = remember { Ref<String>() }
     val resolvedParentGroupName = activeParentGroup?.resolveDisplayName()
     if (currentActiveGroup != null) {
         cachedActiveGroupRef.value = currentActiveGroup
@@ -964,16 +1054,10 @@ fun BookshelfContent(
 
     val isSelectionBackEnabled = isInSelectionMode && !isDragSelecting && activeModal == BookshelfModal.None
 
-    // 多选态手势优先拦截；进度仅通过 lambda 推迟到 graphicsLayer 阶段读取，阻断预测返回期间主树 120Hz 重组。
-    val selectionBackState = rememberNavigationEventState(NavigationEventInfo.None)
-    val selectionBackProgressProvider: () -> Float = remember(selectionBackState) {
-        {
-            (selectionBackState.transitionState as? NavigationEventTransitionState.InProgress)
-                ?.latestEvent?.progress ?: 0f
-        }
-    }
+    // 多选态手势优先拦截；通过 PredictiveBackProgressState 锁存提交瞬间进度，避免松手后闪回原位再重播退场动画。
+    val selectionBackProgressState = rememberPredictiveBackProgressState()
     ScopedNavigationBackHandler(
-        state = selectionBackState,
+        progressState = selectionBackProgressState,
         isBackEnabled = isSelectionBackEnabled,
         onBackComplete = { selection.update { clearSelection() } },
     )
@@ -985,8 +1069,8 @@ fun BookshelfContent(
         }
     }
     val hasSecondaryGroup = currentSecondaryGroup != null
-    val activeDrillDownGestureProgressProvider: () -> Float = remember(drillDownChromeProgress, hasSecondaryGroup) {
-        { if (hasSecondaryGroup) drillDownChromeProgress.secondary else drillDownChromeProgress.primary }
+    val drillDownProgressForLevel: (Boolean) -> Float = remember(drillDownChromeProgress) {
+        { isSecondary -> if (isSecondary) drillDownChromeProgress.secondary else drillDownChromeProgress.primary }
     }
     val navBackExitProgressProvider: () -> Float = remember(drillDownChromeProgress, hasSecondaryGroup) {
         { if (hasSecondaryGroup) 0f else drillDownChromeProgress.primary }
@@ -1058,8 +1142,8 @@ fun BookshelfContent(
                 cachedGroup = cachedActiveGroupRef.value,
                 parentGroupName = resolvedParentGroupName,
                 cachedParentGroupName = cachedParentGroupNameRef.value,
-                drillDownGestureProgressProvider = activeDrillDownGestureProgressProvider,
-                selectionBackProgressProvider = selectionBackProgressProvider,
+                drillDownProgressProvider = drillDownProgressForLevel,
+                selectionBackProgressState = selectionBackProgressState,
                 isCategoryBarHidden = isCategoryBarSuppressed,
                 categories = allCategories,
                 selectedCategory = selectedCategory,
@@ -1080,6 +1164,7 @@ fun BookshelfContent(
                 },
             )
         },
+        scrollBehavior = rememberBookshelfTopBarBehavior(isInSelectionMode),
         tier = if (currentActiveGroup != null && !isInSelectionMode) {
             AperireTopBarTier.Secondary
         } else {
@@ -1090,7 +1175,7 @@ fun BookshelfContent(
                 isInSelectionMode = selection.isInSelectionMode,
                 activeGroup = currentActiveGroup,
                 drillDownGestureProgressProvider = navBackExitProgressProvider,
-                selectionBackProgressProvider = selectionBackProgressProvider,
+                selectionBackProgressState = selectionBackProgressState,
                 onCloseSelection = { selection.update { clearSelection() } },
                 onBackFromGroup = { onAction(BookshelfAction.PopActiveGroup) },
             )
@@ -1099,14 +1184,12 @@ fun BookshelfContent(
             BookshelfTopBarActions(
                 isInSelectionMode = selection.isInSelectionMode,
                 selectedBookIds = selection.selectedBookIds,
-                selectionBackProgressProvider = selectionBackProgressProvider,
+                selectionBackProgressState = selectionBackProgressState,
                 targetSelectableBooks = targetSelectableBooks,
                 onSelectAllToggle = { targetBooks -> selection.update { toggleSelectAll(targetBooks) } },
                 onOpenViewOptions = { selection.clearFocusAndUpdate { openViewOptionsBottomSheet() } },
                 onNavigateToImport = onNavigateToImport,
                 transferAction = transferAction,
-                darkMode = darkMode,
-                onToggleTheme = onToggleTheme,
                 isMoreMenuExpanded = isMoreMenuExpanded,
                 onMoreMenuExpandedChange = { expanded ->
                     isMoreMenuExpanded = expanded
@@ -1139,9 +1222,7 @@ fun BookshelfContent(
                 },
             )
         },
-        // 外层仅固定纯顶栏，Master/Detail 各自按真实滚动偏移执行内容顶缘溶解，避免跨层高度耦合。
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        featherEnabled = false,
         bottomInset = AperireBottomInset.MainFloatingBar,
         contentWidth = AperireContentWidth.FullBleed,
         contentTopSpacing = 0.dp,
@@ -1544,7 +1625,8 @@ fun BookshelfContent(
                                                 adaptiveColumns = adaptiveColumns,
                                                 listColumns = listColumns,
                                                 isCurrentPage = isCurrentPagerPage,
-                                                isMasterActive = currentPrimaryGroup == null && isAmbientActive,
+                                                isMasterActive = currentPrimaryGroup == null,
+                                                isAmbientActive = isAmbientActive,
                                                 isMasterRevealActive = isMasterRevealActive,
                                                 isInitialDataLoaded = isInitialDataLoaded,
                                                 isSearchFiltering = isSearchFiltering,
@@ -1593,6 +1675,8 @@ fun BookshelfContent(
                                     val activeDockCategory by remember(pagerState, allCategories, selectedCategory) {
                                         derivedStateOf { allCategories.getOrNull(pagerState.currentPage) ?: selectedCategory }
                                     }
+                                    val dockSafeStart = (startPadding - horizontalPadding).coerceAtLeast(0.dp)
+                                    val dockSafeEnd = (endPadding - horizontalPadding).coerceAtLeast(0.dp)
                                     BookshelfCategoryFloatingDock(
                                         categories = allCategories,
                                         selectedCategory = activeDockCategory,
@@ -1615,16 +1699,14 @@ fun BookshelfContent(
                                         },
                                         counts = if (settings.showCategoryCount) categoryBookCounts else emptyMap(),
                                         pagerPositionProvider = pagerPositionProvider,
+                                        contentPadding = PaddingValues(start = dockSafeStart, end = dockSafeEnd),
                                         modifier = Modifier
                                             .align(Alignment.TopStart)
                                             .fillMaxWidth()
-                                            .padding(top = topBarBottomDp)
                                             .padding(
-                                                start = startPadding,
-                                                end = endPadding,
-                                                top = CategoryDockMetrics.VerticalPadding,
-                                                bottom = CategoryDockMetrics.VerticalPadding
-                                            )
+                                                top = topBarBottomDp + CategoryDockMetrics.VerticalPadding,
+                                                bottom = CategoryDockMetrics.VerticalPadding,
+                                            ),
                                     )
                                 }
                             }
@@ -1824,7 +1906,7 @@ fun BookshelfContent(
                 settings = settings,
                 currentActiveGroup = currentActiveGroup,
                 validBookIdsProvider = { currentValidBookIds },
-                selectionBackProgressProvider = selectionBackProgressProvider,
+                selectionBackProgressState = selectionBackProgressState,
                 onAction = onAction,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
@@ -1900,6 +1982,26 @@ fun BookshelfContent(
                 confirmText = stringResource(R.string.action_delete),
                 onConfirm = {
                     onAction(BookshelfAction.DeleteBooks(modal.bookIds))
+                    selection.update { completeModalAction() }
+                },
+                onDismiss = { selection.update { dismissModal(currentValidBookIds) } }
+            )
+        }
+        is BookshelfModal.ResetProgressConfirm -> {
+            val count = modal.bookIds.size
+            val confirmMessage = if (count == 1) {
+                stringResource(R.string.book_detail_reset_confirm_msg)
+            } else {
+                pluralStringResource(R.plurals.bookshelf_reset_progress_multiple_confirm, count, count)
+            }
+
+            AperireConfirmDialog(
+                title = stringResource(R.string.book_detail_reset_confirm_title),
+                message = confirmMessage,
+                icon = AperireIcons.RestartAlt,
+                isDestructive = true,
+                onConfirm = {
+                    onAction(BookshelfAction.ResetBooksProgress(modal.bookIds))
                     selection.update { completeModalAction() }
                 },
                 onDismiss = { selection.update { dismissModal(currentValidBookIds) } }
@@ -2068,7 +2170,7 @@ private fun BookshelfSelectionDockHost(
     settings: BookshelfSettings,
     currentActiveGroup: BookGroup?,
     validBookIdsProvider: () -> Set<Long>,
-    selectionBackProgressProvider: () -> Float,
+    selectionBackProgressState: PredictiveBackProgressState?,
     onAction: (BookshelfAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -2109,7 +2211,7 @@ private fun BookshelfSelectionDockHost(
         isPinnedSelection = pinSelectionTarget?.allPinned == true,
         canMergeGroups = selectedMergeableGroups.size >= 2,
         canUploadToCloud = selectedLocalBookIds.isNotEmpty(),
-        selectionBackProgressProvider = selectionBackProgressProvider,
+        selectionBackProgressState = selectionBackProgressState,
         onTogglePin = {
             pinSelectionTarget?.let { target ->
                 onAction(
@@ -2135,6 +2237,22 @@ private fun BookshelfSelectionDockHost(
         },
         onOpenBookDetail = { bookId -> onAction(BookshelfAction.OpenBookDetail(bookId)) },
         onOpenDeleteConfirm = { selection.update { openDeleteConfirm(validBookIdsProvider()) } },
+        onProgressAction = { progressAction ->
+            val snapshot = selectedBookIds.intersect(validBookIdsProvider())
+            if (snapshot.isEmpty()) {
+                selection.update { clearSelection() }
+            } else {
+                when (progressAction) {
+                    BookshelfBatchProgressAction.MarkFinished -> {
+                        onAction(BookshelfAction.MarkBooksAsFinished(snapshot))
+                        selection.update { clearSelection() }
+                    }
+                    BookshelfBatchProgressAction.ResetProgress -> {
+                        selection.update { openResetProgressConfirm(validBookIdsProvider()) }
+                    }
+                }
+            }
+        },
         modifier = modifier,
     )
 }
@@ -2146,8 +2264,6 @@ private class BookshelfPagerSyncState(initialCategoryKey: String) {
     var lastSettledCategoryKey: String = initialCategoryKey
     var scrollJob: Job? = null
 }
-
-internal class LastNonNullRef<T>(var value: T? = null)
 
 @Stable
 private class DrillDownChromeProgressHolder {

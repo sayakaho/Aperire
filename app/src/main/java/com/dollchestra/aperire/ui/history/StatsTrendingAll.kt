@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import com.dollchestra.aperire.ui.designsystem.theme.RoundedUiFont
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -78,6 +79,7 @@ import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.hapticClick
 import java.time.LocalTime
 import java.util.Locale
 import kotlin.math.PI
@@ -114,7 +116,7 @@ private object StatsTrendingAllDefaults {
     val RingDragOuterSlop = 24.dp
     val EdgeFadeWidth = 16.dp
     val ChronicleItemMinWidth = 108.dp
-    val ChronicleCorner = 14.dp
+    val ChronicleCorner = 16.dp
 }
 
 @Composable
@@ -224,6 +226,7 @@ internal fun StatsTrendingAllSection(
     }
     val cardinalStyle = remember(colors.cardinalText) {
         TextStyle(
+            fontFamily = RoundedUiFont,
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
             color = colors.cardinalText,
@@ -491,7 +494,6 @@ private fun ChronicleYearItem(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val haptics = AperireHaptics.current
     val isActive = point.durationMs > 0L
     val containerColor = if (isPeak) {
         periodAccent.container.copy(alpha = 0.72f)
@@ -507,12 +509,7 @@ private fun ChronicleYearItem(
     val yearLabelColor = if (isPeak) periodAccent.onContainer else colorScheme.onSurfaceVariant
 
     Surface(
-        onClick = {
-            if (isActive) {
-                haptics.click()
-                onSelectYear(point.labelKey.toInt())
-            }
-        },
+        onClick = hapticClick { onSelectYear(point.labelKey.toInt()) },
         enabled = isActive,
         shape = RoundedCornerShape(StatsTrendingAllDefaults.ChronicleCorner),
         color = containerColor,

@@ -12,7 +12,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTextField
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTextFieldOptions
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,11 +24,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +44,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireSheetDismissStyle
 import com.dollchestra.aperire.ui.designsystem.kit.LocalSheetDismissAction
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun FootnoteEditorSheet(
@@ -73,19 +78,12 @@ fun FootnoteEditorSheet(
         modifier = modifier,
     ) {
         val sheetDismissAction = LocalSheetDismissAction.current
-        val keyboardController = LocalSoftwareKeyboardController.current
         val focusRequester = remember { FocusRequester() }
         val dismissSheet = {
             sheetDismissAction?.invoke(AperireSheetDismissStyle.Slide) ?: onDismiss()
         }
 
-        LaunchedEffect(request) {
-            try {
-                focusRequester.requestFocus()
-            } catch (_: IllegalStateException) {
-            }
-            keyboardController?.show()
-        }
+        SheetAutoFocusEffect(key = request, focusRequester = focusRequester)
 
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -139,16 +137,16 @@ fun FootnoteEditorSheet(
                     }
                 }
 
-                OutlinedTextField(
+                AperireTextField(
                     value = content,
                     onValueChange = { content = it },
-                    placeholder = { Text(stringResource(R.string.reader_footnote_content_placeholder)) },
-                    shape = ExpressiveShapes.medium,
-                    minLines = 3,
-                    maxLines = 8,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester)
+                    placeholder = stringResource(R.string.reader_footnote_content_placeholder),
+                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 8),
+                    options = AperireTextFieldOptions(
+                        showClearButton = false,
+                        fieldModifier = Modifier.focusRequester(focusRequester),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
 
@@ -204,19 +202,12 @@ fun BookmarkNoteEditorSheet(
         modifier = modifier,
     ) {
         val sheetDismissAction = LocalSheetDismissAction.current
-        val keyboardController = LocalSoftwareKeyboardController.current
         val focusRequester = remember { FocusRequester() }
         val dismissSheet = {
             sheetDismissAction?.invoke(AperireSheetDismissStyle.Slide) ?: onDismiss()
         }
 
-        LaunchedEffect(editingBookmark) {
-            try {
-                focusRequester.requestFocus()
-            } catch (_: IllegalStateException) {
-            }
-            keyboardController?.show()
-        }
+        SheetAutoFocusEffect(key = editingBookmark, focusRequester = focusRequester)
 
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -265,25 +256,23 @@ fun BookmarkNoteEditorSheet(
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
             ) {
-                OutlinedTextField(
+                AperireTextField(
                     value = titleText,
                     onValueChange = { titleText = it },
-                    placeholder = { Text(stringResource(R.string.reader_notes_title_placeholder)) },
-                    singleLine = true,
-                    shape = ExpressiveShapes.medium,
-                    modifier = Modifier.fillMaxWidth()
+                    placeholder = stringResource(R.string.reader_notes_title_placeholder),
+                    modifier = Modifier.fillMaxWidth(),
                 )
 
-                OutlinedTextField(
+                AperireTextField(
                     value = contentText,
                     onValueChange = { contentText = it },
-                    placeholder = { Text(stringResource(R.string.reader_notes_content_placeholder)) },
-                    shape = ExpressiveShapes.medium,
-                    minLines = 4,
-                    maxLines = 10,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester)
+                    placeholder = stringResource(R.string.reader_notes_content_placeholder),
+                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4, maxHeightInLines = 10),
+                    options = AperireTextFieldOptions(
+                        showClearButton = false,
+                        fieldModifier = Modifier.focusRequester(focusRequester),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
 
@@ -310,6 +299,26 @@ fun BookmarkNoteEditorSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SheetAutoFocusEffect(
+    key: Any?,
+    focusRequester: FocusRequester,
+) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val windowInfo = LocalWindowInfo.current
+    // Wait until the ModalBottomSheet dialog window gains focus; otherwise Android drops showSoftInput.
+    LaunchedEffect(key, windowInfo) {
+        if (!windowInfo.isWindowFocused) {
+            snapshotFlow { windowInfo.isWindowFocused }.first { it }
+        }
+        try {
+            focusRequester.requestFocus()
+        } catch (_: IllegalStateException) {
+        }
+        keyboardController?.show()
     }
 }
 

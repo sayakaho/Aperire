@@ -28,6 +28,7 @@ import com.dollchestra.aperire.domain.library.sanitizeSubGroupBy
 import com.dollchestra.aperire.ui.components.icon
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.AperireButtonGroupVariant
@@ -81,7 +82,7 @@ fun ViewOptionsBottomSheet(
             itemIcon = { it.icon },
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 16.dp)
                 .padding(top = 8.dp, bottom = 14.dp),
         )
 
@@ -89,7 +90,7 @@ fun ViewOptionsBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
         ) {
             AperireListGroup(
@@ -145,7 +146,7 @@ fun ViewOptionsBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(AperireListSpacing.SettingsGroupGap))
 
             Text(
                 text = stringResource(R.string.bookshelf_sort_sheet_title),

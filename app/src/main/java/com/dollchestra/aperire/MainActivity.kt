@@ -32,6 +32,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.AppLanguageStore
+import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.transfer.TransferForegroundService
@@ -51,7 +52,9 @@ import com.dollchestra.aperire.ui.reader.resolveColors
 import com.dollchestra.aperire.ui.settings.applyCompatSplashIconOverlay
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.kit.LocalPredictiveBackEnabled
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.dollchestra.aperire.ui.designsystem.theme.LocalHapticFeedbackEnabled
+import com.dollchestra.aperire.ui.designsystem.theme.gatedHapticFeedback
 import com.dollchestra.aperire.ui.designsystem.theme.LocalThemeRevealController
 import com.dollchestra.aperire.ui.designsystem.theme.ThemeRevealHost
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
@@ -168,8 +171,13 @@ class MainActivity : ComponentActivity() {
         if (startupResumeBookId != null) {
             val systemIsDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES
+            val initialAppearance = AppearanceSettingsStore.getInitialSettingsSync(applicationContext)
             val initialReadingColors = ReadingSettingsStore.getInitialSettingsSync(applicationContext)
-                .resolveColors(systemIsDark)
+                .resolveColors(
+                    context = applicationContext,
+                    appearanceSettings = initialAppearance,
+                    isSystemInDark = systemIsDark,
+                )
             window.setBackgroundDrawable(initialReadingColors.background.toArgb().toDrawable())
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
@@ -235,6 +243,7 @@ class MainActivity : ComponentActivity() {
 
                         CompositionLocalProvider(
                             LocalHapticFeedbackEnabled provides hapticFeedbackEnabled,
+                            LocalHapticFeedback provides gatedHapticFeedback(hapticFeedbackEnabled),
                             LocalPredictiveBackEnabled provides predictiveBackEnabled,
                             LocalVolumeKeyDispatcher provides volumeKeyManager,
                             LocalReaderKeyDispatcher provides hardwareKeyManager,

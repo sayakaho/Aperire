@@ -1,8 +1,6 @@
 package com.dollchestra.aperire.ui.settings
 
 import android.app.Application
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +53,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.components.copyTextToClipboard
+import com.dollchestra.aperire.ui.components.hasSystemClipboardOverlay
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.extension.repo.InstalledExtensionRecord
 import com.dollchestra.aperire.data.extension.repo.computeAddedDomains
@@ -317,26 +317,38 @@ fun ExtensionDetailScreen(
         onPauseOrDispose {}
     }
 
-    fun showToast(message: String) {
+    fun showSnackbar(message: String) {
         coroutineScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
         }
     }
 
-    fun copyToClipboard(text: String) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText("extension_info", text))
+    fun copyToClipboard(text: String, showFeedbackToast: Boolean = false) {
+        if (showFeedbackToast) {
+            context.copyTextToClipboard(
+                label = "extension_info",
+                text = text,
+                toastRes = R.string.extensions_detail_copied,
+            )
+        } else {
+            context.copyTextToClipboard(
+                label = "extension_info",
+                text = text,
+                toastMessage = null,
+            )
+        }
     }
 
     fun executeUpdate() {
         val name = state.record?.manifest?.name.orEmpty()
         coroutineScope.launch {
             viewModel.installUpdate()
-                .onSuccess { showToast(currentResources.getString(R.string.extensions_management_updated_toast, name)) }
+                .onSuccess { showSnackbar(currentResources.getString(R.string.extensions_management_updated_toast, name)) }
                 .onFailure { err ->
                     val reason = err.localizedMessage?.takeIf { it.isNotBlank() }
                         ?: currentResources.getString(R.string.discover_error_network)
-                    showToast(currentResources.getString(R.string.extensions_management_action_failed, reason))
+                    showSnackbar(currentResources.getString(R.string.extensions_management_action_failed, reason))
                 }
         }
     }
@@ -352,7 +364,7 @@ fun ExtensionDetailScreen(
         },
         onSignOut = {
             viewModel.signOut()
-            showToast(currentResources.getString(R.string.discover_account_signed_out))
+            showSnackbar(currentResources.getString(R.string.discover_account_signed_out))
         },
         onRequestUpdate = {
             val record = state.record ?: return@ExtensionDetailContent
@@ -377,14 +389,16 @@ fun ExtensionDetailScreen(
                     .onFailure { err ->
                         val reason = err.localizedMessage?.takeIf { it.isNotBlank() }
                             ?: currentResources.getString(R.string.discover_error_network)
-                        showToast(currentResources.getString(R.string.extensions_management_action_failed, reason))
+                        showSnackbar(currentResources.getString(R.string.extensions_management_action_failed, reason))
                     }
             }
         },
         onOpenSettingDialog = { activeDialog = it },
         onCopyInfo = { text ->
             copyToClipboard(text)
-            showToast(currentResources.getString(R.string.extensions_detail_copied))
+            if (!hasSystemClipboardOverlay()) {
+                showSnackbar(currentResources.getString(R.string.extensions_detail_copied))
+            }
         },
         onRequestResetSettings = { showResetConfirm = true },
         onRequestUninstall = { showUninstallConfirm = true },
@@ -397,7 +411,7 @@ fun ExtensionDetailScreen(
         if (domains.size > 1) {
             ExtensionAllowedDomainsSheet(
                 domains = domains,
-                onCopyDomain = ::copyToClipboard,
+                onCopyDomain = { domain -> copyToClipboard(domain, showFeedbackToast = true) },
                 onDismiss = { showAllowedDomainsSheet = false },
             )
         } else {
@@ -431,7 +445,7 @@ fun ExtensionDetailScreen(
                 showResetConfirm = false
                 coroutineScope.launch {
                     viewModel.resetAllSettings().onSuccess {
-                        showToast(currentResources.getString(R.string.extensions_detail_reset_done))
+                        showSnackbar(currentResources.getString(R.string.extensions_detail_reset_done))
                     }
                 }
             },
@@ -548,7 +562,7 @@ fun ExtensionDetailContent(
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
-            listSections {
+            listSections(settings = true) {
                 section(
                     keyPrefix = "ext_general",
                     titleRes = R.string.extensions_detail_section_general,
@@ -842,8 +856,6 @@ private fun ExtensionMetadataRow(
         leadingContent = {
             ExtensionSettingLeadingIcon(
                 icon = icon,
-                containerColor = colors.surfaceContainerHigh,
-                contentColor = colors.onSurfaceVariant,
             )
         },
         content = {
@@ -880,7 +892,7 @@ private fun ExtensionAllowedDomainsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -920,8 +932,6 @@ private fun ExtensionAllowedDomainsSheet(
                                 leadingContent = {
                                     ExtensionSettingLeadingIcon(
                                         icon = AperireIcons.Policy,
-                                        containerColor = colors.surfaceContainerHigh,
-                                        contentColor = colors.onSurfaceVariant,
                                     )
                                 },
                                 content = {

@@ -40,6 +40,7 @@ import com.dollchestra.aperire.ui.components.cloud.CloudDirectoryPickerContent
 import com.dollchestra.aperire.ui.components.cloud.DirectoryListSection
 import com.dollchestra.aperire.ui.components.cloud.formatFileSizeLabel
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSheetDrillDownHost
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSectionHeader
@@ -49,13 +50,12 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSortOptionsSection
 
-private val SheetHorizontalPadding = 20.dp
+private val SheetHorizontalPadding = 16.dp
 private val SheetVerticalPadding = 8.dp
 private val HeaderMinHeight = 40.dp
 private val HeaderBottomPadding = 12.dp
 private val BackButtonSize = 40.dp
-private val SectionSpacing = 14.dp
-private val SectionItemSpacing = 8.dp
+private val SectionSpacing = AperireListSpacing.SettingsGroupGap
 private val ContentBottomPadding = 16.dp
 private const val SHEET_MAX_HEIGHT_FRACTION = 0.88f
 private const val SUMMARY_SEPARATOR = " · "
@@ -251,7 +251,6 @@ private fun ImportSettingsOverviewPage(
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(SectionItemSpacing),
             ) {
                 AperireSectionHeader(title = stringResource(R.string.book_import_section_display))
 
@@ -280,7 +279,6 @@ private fun ImportSettingsOverviewPage(
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(SectionItemSpacing),
             ) {
                 AperireSectionHeader(title = stringResource(R.string.book_import_section_sort))
 
@@ -298,7 +296,6 @@ private fun ImportSettingsOverviewPage(
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(SectionItemSpacing),
             ) {
                 AperireSectionHeader(title = stringResource(R.string.book_import_section_scan_and_filter))
 
@@ -395,7 +392,6 @@ private fun ImportSettingsDirectoriesPage(
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(SectionItemSpacing),
             ) {
                 AperireSectionHeader(title = stringResource(R.string.book_management_section_scan_dirs))
 
@@ -412,7 +408,6 @@ private fun ImportSettingsDirectoriesPage(
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(SectionItemSpacing),
             ) {
                 AperireSectionHeader(title = stringResource(R.string.cloud_import_section_cloud_dirs))
 
@@ -428,7 +423,6 @@ private fun ImportSettingsDirectoriesPage(
             if (scanDirectories.isNotEmpty() || excludedDirectories.isNotEmpty()) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(SectionItemSpacing),
                 ) {
                     AperireSectionHeader(title = stringResource(R.string.book_management_section_excluded_dirs))
 

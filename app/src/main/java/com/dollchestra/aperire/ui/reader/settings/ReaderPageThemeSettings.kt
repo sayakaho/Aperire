@@ -4,10 +4,15 @@ package com.dollchestra.aperire.ui.reader.settings
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuAction
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuActionGroup
+import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuDefaults
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuGroupDivider
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScrollableMenuGroup
+import com.dollchestra.aperire.ui.designsystem.kit.aperirePopoverTouchAnchor
+import com.dollchestra.aperire.ui.designsystem.kit.rememberPopoverTouchAnchorState
+import com.dollchestra.aperire.ui.reader.LocalBookThemeSeed
+import com.dollchestra.aperire.ui.reader.newCustomPreset
 import com.dollchestra.aperire.ui.reader.rememberBuiltInReaderThemes
 import com.dollchestra.aperire.ui.reader.resolveColors
 import com.dollchestra.aperire.ui.reader.chrome.StatusBarSlotPreview
@@ -40,8 +45,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +61,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,21 +80,26 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import com.dollchestra.aperire.ui.designsystem.theme.RoundedUiFont
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.core.designsystem.R as DesignSystemR
 import com.dollchestra.aperire.domain.reader.BatteryVariant
 import com.dollchestra.aperire.domain.reader.ChapterEdgeRailMode
 import com.dollchestra.aperire.domain.reader.ChapterPagesVariant
@@ -117,7 +132,10 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSwitchTransition
 import com.dollchestra.aperire.ui.designsystem.kit.listSections
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.HoverStateLayerShape
+import com.dollchestra.aperire.ui.designsystem.theme.LocalAppearanceSettings
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.toHex
@@ -130,6 +148,31 @@ import kotlin.math.roundToInt
 // region 1. 入口与配置契约
 
 private val StatusBarSlotMenuMaxHeight = 260.dp
+private val ThemeNameEditorLabelGap = 6.dp
+private val ThemeNameEditorFieldHeight = 40.dp
+private val ThemeNameEditorFieldShape = RoundedCornerShape(12.dp)
+private val ThemeNameEditorStartPadding = 14.dp
+private val ThemeNameEditorEndPadding = 6.dp
+private val ThemeNameEditorClearButtonSize = 30.dp
+private val ThemeNameEditorClearIconSize = 16.dp
+private val ThemeNameEditorActionGap = 10.dp
+private val ThemeNameSplitButtonWidth = 44.dp
+private val ThemeNameSplitButtonHeight = 40.dp
+private val ThemeNameSplitButtonGap = 3.dp
+private val ThemeNameSplitButtonIconSize = 20.dp
+private const val THEME_NAME_DISABLED_ALPHA = 0.38f
+private val ThemeNameConfirmButtonShape = RoundedCornerShape(
+    topStart = 20.dp,
+    bottomStart = 20.dp,
+    topEnd = 4.dp,
+    bottomEnd = 4.dp,
+)
+private val ThemeNameDeleteButtonShape = RoundedCornerShape(
+    topStart = 4.dp,
+    bottomStart = 4.dp,
+    topEnd = 20.dp,
+    bottomEnd = 20.dp,
+)
 
 private object PageThemeSliderDefaults {
     val EyeCareWarmthRange = ReadingSettings.MIN_EYE_CARE_WARMTH..ReadingSettings.MAX_EYE_CARE_WARMTH
@@ -216,7 +259,6 @@ internal fun PageThemeSettingsContent(
     )
 
     val resources = LocalResources.current
-    val focusManager = LocalFocusManager.current
     val builtInThemes = rememberBuiltInReaderThemes()
     val defaultBuiltInTheme = remember(builtInThemes) {
         builtInThemes.firstOrNull { it.id.equals(ReadingSettings.DEFAULT_THEME_ID, ignoreCase = true) }
@@ -247,7 +289,7 @@ internal fun PageThemeSettingsContent(
         verticalArrangement = Arrangement.Top,
         modifier = modifier.fillMaxSize()
     ) {
-        listSections {
+        listSections(settings = true) {
             // --- 1. 阅读器主题与外观 ---
             section(
                 keyPrefix = "reader_theme",
@@ -284,22 +326,14 @@ internal fun PageThemeSettingsContent(
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
+                                    .clip(HoverStateLayerShape)
                                     .clickable {
                                         val newIndex = customThemes.size + 1
-                                        val newId = "custom_${System.currentTimeMillis()}"
                                         val defaultName = resources.getString(
                                             R.string.reader_settings_theme_custom_preset_default_name,
                                             newIndex
                                         )
-                                        val newTheme = ReaderThemeItem(
-                                            id = newId,
-                                            name = defaultName,
-                                            isBuiltIn = false,
-                                            lightBgHex = currentTheme.lightBgHex,
-                                            lightTextHex = currentTheme.lightTextHex,
-                                            darkBgHex = currentTheme.darkBgHex,
-                                            darkTextHex = currentTheme.darkTextHex
-                                        )
+                                        val newTheme = currentTheme.newCustomPreset(defaultName)
                                         isThemeDetailsExpanded = true
                                         onAction(PageThemeAction.AddCustomTheme(newTheme))
                                     }
@@ -345,158 +379,28 @@ internal fun PageThemeSettingsContent(
                 }
 
                 listGroup(key = "theme_and_display") {
-                    accordionItem(
-                        key = "theme_colors",
-                        expanded = isThemeDetailsExpanded,
-                        header = {
-                            val currentTheme = rememberSetting(settingsProvider) {
-                                resolveCurrentTheme(it, builtInThemes, defaultBuiltInTheme)
-                            }
-                            val isBuiltIn = currentTheme.isBuiltIn
-                            var isEditingName by remember(currentTheme.id) { mutableStateOf(false) }
-                            var nameDraft by remember(currentTheme.id) { mutableStateOf(currentTheme.name) }
-                            val focusRequester = remember(currentTheme.id) { FocusRequester() }
-                            var hasFocusedOnce by remember(currentTheme.id, isEditingName) { mutableStateOf(false) }
-
-                            LaunchedEffect(currentTheme.name) {
-                                if (nameDraft != currentTheme.name) {
-                                    nameDraft = currentTheme.name
-                                }
-                            }
-                            LaunchedEffect(isEditingName) {
-                                if (isEditingName && !isBuiltIn) {
-                                    focusRequester.requestFocus()
-                                }
-                            }
-
-                            val latestDraft by rememberUpdatedState(nameDraft)
-                            val latestTheme by rememberUpdatedState(currentTheme)
-                            val commitThemeRename = {
-                                val trimmed = latestDraft.trim()
-                                if (!latestTheme.isBuiltIn && trimmed.isNotBlank() && trimmed != latestTheme.name) {
-                                    onAction(PageThemeAction.RenameCustomTheme(latestTheme.id, trimmed))
-                                }
-                            }
-                            DisposableEffect(currentTheme.id) {
-                                onDispose { commitThemeRename() }
-                            }
-
-                            val isEditingCustom = !isBuiltIn && isEditingName
-                            AperireListItem(
-                                onClick = if (!isEditingCustom) {
-                                    { isThemeDetailsExpanded = !isThemeDetailsExpanded }
-                                } else {
-                                    null
-                                },
-                                content = {
-                                    if (isEditingCustom) {
-                                        Surface(
-                                            shape = PillShape,
-                                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                            border = BorderStroke(
-                                                width = 1.dp,
-                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                            ),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(38.dp)
-                                        ) {
-                                            Box(
-                                                contentAlignment = Alignment.CenterStart,
-                                                modifier = Modifier.padding(horizontal = 12.dp)
-                                            ) {
-                                                BasicTextField(
-                                                    value = nameDraft,
-                                                    onValueChange = { nameDraft = it },
-                                                    textStyle = TextStyle(
-                                                        fontFamily = FontFamily.Default,
-                                                        fontSize = 14.sp,
-                                                        fontWeight = FontWeight.Medium,
-                                                        color = MaterialTheme.colorScheme.onSurface
-                                                    ),
-                                                    singleLine = true,
-                                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                                    keyboardActions = KeyboardActions(
-                                                        onDone = {
-                                                            commitThemeRename()
-                                                            isEditingName = false
-                                                            focusManager.clearFocus()
-                                                        }
-                                                    ),
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .focusRequester(focusRequester)
-                                                        .onFocusChanged { focusState ->
-                                                            if (focusState.isFocused) {
-                                                                hasFocusedOnce = true
-                                                            } else if (hasFocusedOnce) {
-                                                                commitThemeRename()
-                                                                isEditingName = false
-                                                            }
-                                                        }
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        Text(
-                                            text = currentTheme.name,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                },
-                                trailingContent = {
-                                    if (isEditingCustom) {
-                                        IconButton(
-                                            onClick = {
-                                                isEditingName = false
-                                                onAction(
-                                                    PageThemeAction.DeleteCustomTheme(
-                                                        themeId = currentTheme.id,
-                                                        fallbackThemeId = defaultBuiltInTheme.id
-                                                    )
-                                                )
-                                            }
-                                        ) {
-                                            Icon(
-                                                imageVector = AperireIcons.Delete,
-                                                contentDescription = stringResource(R.string.reader_settings_theme_delete_preset),
-                                                tint = MaterialTheme.colorScheme.error
-                                            )
-                                        }
-                                    } else {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            if (!isBuiltIn) {
-                                                IconButton(
-                                                    onClick = { isEditingName = true },
-                                                    modifier = Modifier.size(36.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = AperireIcons.Edit,
-                                                        contentDescription = stringResource(R.string.reader_settings_theme_edit_name),
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                            }
-                                            AperireExpandChevron(
-                                                expanded = isThemeDetailsExpanded,
-                                                size = 22.dp,
-                                            )
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        },
-                    ) {
+                    item(key = "theme_colors") {
+                        val currentTheme = rememberSetting(settingsProvider) {
+                            resolveCurrentTheme(it, builtInThemes, defaultBuiltInTheme)
+                        }
+                        ThemeNameSettingsRow(
+                            theme = currentTheme,
+                            isDetailsExpanded = isThemeDetailsExpanded,
+                            onToggleDetails = { isThemeDetailsExpanded = !isThemeDetailsExpanded },
+                            onRename = { newName ->
+                                onAction(PageThemeAction.RenameCustomTheme(currentTheme.id, newName))
+                            },
+                            onDelete = {
+                                onAction(
+                                    PageThemeAction.DeleteCustomTheme(
+                                        themeId = currentTheme.id,
+                                        fallbackThemeId = defaultBuiltInTheme.id,
+                                    )
+                                )
+                            },
+                        )
+                    }
+                    conditionalItems(visible = isThemeDetailsExpanded, key = "theme_color_details") {
                         item(key = "lightBg") {
                             val currentTheme = rememberSetting(settingsProvider) {
                                 resolveCurrentTheme(it, builtInThemes, defaultBuiltInTheme)
@@ -1175,6 +1079,299 @@ private fun resolveCurrentTheme(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+internal fun ThemeNameSettingsRow(
+    theme: ReaderThemeItem,
+    isDetailsExpanded: Boolean,
+    onToggleDetails: () -> Unit,
+    onRename: (String) -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+    initialEditing: Boolean = false,
+) {
+    val focusManager = LocalFocusManager.current
+    val isBuiltIn = theme.isBuiltIn
+    var isEditingName by remember(theme.id) { mutableStateOf(initialEditing && !isBuiltIn) }
+    var isDeleted by remember(theme.id) { mutableStateOf(false) }
+    val nameState = remember(theme.id) { TextFieldState(theme.name) }
+    val focusRequester = remember(theme.id) { FocusRequester() }
+
+    LaunchedEffect(theme.name) {
+        if (nameState.text.toString() != theme.name) {
+            nameState.setTextAndPlaceCursorAtEnd(theme.name)
+        }
+    }
+    LaunchedEffect(isEditingName) {
+        if (isEditingName && !isBuiltIn) {
+            focusRequester.requestFocus()
+        }
+    }
+
+    val latestTheme by rememberUpdatedState(theme)
+    val latestOnRename by rememberUpdatedState(onRename)
+    val commitThemeRename = {
+        if (isEditingName && !isDeleted && !latestTheme.isBuiltIn) {
+            val trimmed = nameState.text.toString().trim()
+            if (trimmed.isNotBlank() && trimmed != latestTheme.name) {
+                latestOnRename(trimmed)
+            } else if (trimmed.isBlank()) {
+                nameState.setTextAndPlaceCursorAtEnd(latestTheme.name)
+            }
+        }
+    }
+    DisposableEffect(theme.id) {
+        onDispose { commitThemeRename() }
+    }
+
+    val isEditingCustom = !isBuiltIn && isEditingName
+    AperireListItem(
+        onClick = if (!isEditingCustom) onToggleDetails else null,
+        content = {
+            if (isEditingCustom) {
+                ThemeNameInlineEditor(
+                    state = nameState,
+                    focusRequester = focusRequester,
+                    onClear = {
+                        nameState.clearText()
+                        focusRequester.requestFocus()
+                    },
+                    onConfirm = {
+                        commitThemeRename()
+                        isEditingName = false
+                        focusManager.clearFocus()
+                    },
+                    onDelete = {
+                        isDeleted = true
+                        isEditingName = false
+                        focusManager.clearFocus()
+                        onDelete()
+                    },
+                    onFocusLost = {
+                        commitThemeRename()
+                        isEditingName = false
+                    },
+                )
+            } else {
+                Text(
+                    text = theme.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        trailingContent = if (isEditingCustom) {
+            null
+        } else {
+            {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (!isBuiltIn) {
+                        IconButton(
+                            onClick = { isEditingName = true },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = AperireIcons.Edit,
+                                contentDescription = stringResource(R.string.reader_settings_theme_edit_name),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    AperireExpandChevron(
+                        expanded = isDetailsExpanded,
+                        size = 22.dp,
+                    )
+                }
+            }
+        },
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun ThemeNameInlineEditor(
+    state: TextFieldState,
+    focusRequester: FocusRequester,
+    onClear: () -> Unit,
+    onConfirm: () -> Unit,
+    onDelete: () -> Unit,
+    onFocusLost: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = AperireHaptics.current
+    var hasFocusedOnce by remember(state) { mutableStateOf(false) }
+    val canConfirm = state.text.isNotBlank()
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(ThemeNameEditorLabelGap),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = stringResource(R.string.reader_settings_theme_name_label),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ThemeNameEditorActionGap),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Surface(
+                shape = ThemeNameEditorFieldShape,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(ThemeNameEditorFieldHeight),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            start = ThemeNameEditorStartPadding,
+                            end = ThemeNameEditorEndPadding,
+                        ),
+                ) {
+                    BasicTextField(
+                        state = state,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        onKeyboardAction = { onConfirm() },
+                        decorator = { innerTextField ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (state.text.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.reader_settings_theme_name_label),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(focusRequester)
+                            .onFocusChanged { focusState ->
+                                if (focusState.isFocused) {
+                                    hasFocusedOnce = true
+                                } else if (hasFocusedOnce) {
+                                    onFocusLost()
+                                }
+                            },
+                    )
+                    if (state.text.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                haptics.click()
+                                onClear()
+                            },
+                            modifier = Modifier.size(ThemeNameEditorClearButtonSize),
+                        ) {
+                            Icon(
+                                imageVector = AperireIcons.Close,
+                                contentDescription = stringResource(DesignSystemR.string.action_clear),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(ThemeNameEditorClearIconSize),
+                            )
+                        }
+                    }
+                }
+            }
+
+            ThemeNameSplitActions(
+                confirmEnabled = canConfirm,
+                onConfirm = {
+                    haptics.click()
+                    onConfirm()
+                },
+                onDelete = {
+                    haptics.click()
+                    onDelete()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemeNameSplitActions(
+    confirmEnabled: Boolean,
+    onConfirm: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val confirmContainerColor = if (confirmEnabled) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = THEME_NAME_DISABLED_ALPHA)
+    }
+    val confirmContentColor = if (confirmEnabled) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = THEME_NAME_DISABLED_ALPHA)
+    }
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(ThemeNameSplitButtonGap),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier,
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(width = ThemeNameSplitButtonWidth, height = ThemeNameSplitButtonHeight)
+                .clip(ThemeNameConfirmButtonShape)
+                .background(confirmContainerColor)
+                .clickable(
+                    enabled = confirmEnabled,
+                    role = Role.Button,
+                    onClick = onConfirm,
+                ),
+        ) {
+            Icon(
+                imageVector = AperireIcons.Check,
+                contentDescription = stringResource(R.string.reader_settings_theme_confirm_name),
+                tint = confirmContentColor,
+                modifier = Modifier.size(ThemeNameSplitButtonIconSize),
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(width = ThemeNameSplitButtonWidth, height = ThemeNameSplitButtonHeight)
+                .clip(ThemeNameDeleteButtonShape)
+                .background(MaterialTheme.colorScheme.errorContainer)
+                .clickable(
+                    role = Role.Button,
+                    onClick = onDelete,
+                ),
+        ) {
+            Icon(
+                imageVector = AperireIcons.Delete,
+                contentDescription = stringResource(R.string.reader_settings_theme_delete_preset),
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.size(ThemeNameSplitButtonIconSize),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 internal fun ColorSettingSegmentedItem(
     title: String,
     themeId: String,
@@ -1185,8 +1382,27 @@ internal fun ColorSettingSegmentedItem(
 ) {
     val color = remember(themeId, hexColor) { parseHexColor(hexColor) }
     var isPickerOpen by remember(themeId) { mutableStateOf(false) }
-    var textInput by remember(themeId, hexColor) { mutableStateOf(hexColor) }
+    val textState = remember(themeId) { TextFieldState(hexColor) }
+    val latestEnabled by rememberUpdatedState(enabled)
+    val latestOnHexColorChange by rememberUpdatedState(onHexColorChange)
 
+    LaunchedEffect(hexColor) {
+        if (textState.text.toString() != hexColor) {
+            textState.setTextAndPlaceCursorAtEnd(hexColor)
+        }
+    }
+    LaunchedEffect(textState) {
+        snapshotFlow { textState.text.toString() }.collect { current ->
+            if (latestEnabled && isValidHexColor(current)) {
+                val parsedHex = parseHexColor(current.removePrefix("#")).toHex()
+                if (parsedHex != hexColor) {
+                    latestOnHexColorChange(parsedHex)
+                }
+            }
+        }
+    }
+
+    val textInput = textState.text.toString()
     val isHexValid = remember(textInput) {
         isValidHexColor(textInput)
     }
@@ -1207,22 +1423,17 @@ internal fun ColorSettingSegmentedItem(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = if (enabled) {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
+                        MaterialTheme.colorScheme.surfaceContainer
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)
+                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)
                     },
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (!enabled) {
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                        } else if (isHexValid || textInput.isEmpty()) {
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        } else {
-                            MaterialTheme.colorScheme.error
-                        }
-                    ),
+                    border = if (enabled && !isHexValid && textInput.isNotEmpty()) {
+                        BorderStroke(width = 1.25.dp, color = MaterialTheme.colorScheme.error)
+                    } else {
+                        null
+                    },
                     modifier = Modifier
                         .width(86.dp)
                         .height(34.dp)
@@ -1232,20 +1443,16 @@ internal fun ColorSettingSegmentedItem(
                         modifier = Modifier.padding(horizontal = 8.dp)
                     ) {
                         BasicTextField(
-                            value = textInput,
-                            onValueChange = { newText ->
-                                if (enabled) {
-                                    val filtered = newText.take(7).uppercase()
-                                    textInput = filtered
-                                    if (isValidHexColor(filtered)) {
-                                        val parsed = parseHexColor(filtered.removePrefix("#"))
-                                        onHexColorChange(parsed.toHex())
-                                    }
+                            state = textState,
+                            readOnly = !enabled,
+                            inputTransformation = InputTransformation {
+                                val normalized = asCharSequence().toString().take(7).uppercase()
+                                if (normalized != asCharSequence().toString()) {
+                                    replace(0, length, normalized)
                                 }
                             },
-                            readOnly = !enabled,
                             textStyle = TextStyle(
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = RoundedUiFont,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (enabled) {
@@ -1254,13 +1461,13 @@ internal fun ColorSettingSegmentedItem(
                                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                 }
                             ),
-                            singleLine = true,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             cursorBrush = if (enabled) SolidColor(MaterialTheme.colorScheme.primary) else SolidColor(Color.Transparent),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .onFocusChanged { focusState ->
-                                    if (!focusState.isFocused && !isValidHexColor(textInput)) {
-                                        textInput = hexColor
+                                    if (!focusState.isFocused && !isValidHexColor(textState.text.toString())) {
+                                        textState.setTextAndPlaceCursorAtEnd(hexColor)
                                     }
                                 }
                         )
@@ -1398,9 +1605,25 @@ private fun ViewportMockupCanvas(
     modifier: Modifier = Modifier
 ) {
     val settings = rememberSetting(settingsProvider) { it }
+    val context = LocalContext.current
+    val appearanceSettings = LocalAppearanceSettings.current
+    val bookThemeSeed = LocalBookThemeSeed.current
     val isSystemDark = isSystemInDarkTheme()
-    val previewColors = remember(settings.selectedThemeId, settings.customThemes, settings.themeMode, isSystemDark) {
-        settings.resolveColors(isSystemDark)
+    val previewColors = remember(
+        settings.selectedThemeId,
+        settings.customThemes,
+        settings.themeMode,
+        isSystemDark,
+        context,
+        appearanceSettings,
+        bookThemeSeed,
+    ) {
+        settings.resolveColors(
+            context = context,
+            appearanceSettings = appearanceSettings,
+            isSystemInDark = isSystemDark,
+            bookThemeSeed = bookThemeSeed,
+        )
     }
     val previewFontFamily = rememberStatusBarFontFamily(settings)
     val previewContentAlpha = if (settings.statusBarDimmed) 0.55f else 0.88f
@@ -1548,11 +1771,14 @@ private fun SideEdgeSlotTargetBox(
         else -> Color.Transparent
     }
 
+    val touchAnchor = rememberPopoverTouchAnchorState()
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .width(40.dp)
             .fillMaxHeight()
+            .aperirePopoverTouchAnchor(touchAnchor)
     ) {
         Surface(
             shape = RoundedCornerShape(8.dp),
@@ -1585,16 +1811,16 @@ private fun SideEdgeSlotTargetBox(
             }
         }
 
-        if (isPickerActive) {
-            SideEdgeSlotPickerMenu(
-                slot = slot,
-                currentComponents = components,
-                oppositeComponents = oppositeComponents,
-                onDismiss = onDismissPicker,
-                onToggleComponent = onToggleComponent,
-                onClearSlot = onClearSlot
-            )
-        }
+        SideEdgeSlotPickerMenu(
+            expanded = isPickerActive,
+            slot = slot,
+            currentComponents = components,
+            oppositeComponents = oppositeComponents,
+            onDismiss = onDismissPicker,
+            onToggleComponent = onToggleComponent,
+            onClearSlot = onClearSlot,
+            anchorOffset = touchAnchor.offset,
+        )
     }
 }
 
@@ -1739,12 +1965,14 @@ private fun SideEdgeTrackMiniPreview(
 
 @Composable
 private fun SideEdgeSlotPickerMenu(
+    expanded: Boolean,
     slot: SideEdgeSlot,
     currentComponents: List<SideEdgeComponent>,
     oppositeComponents: List<SideEdgeComponent>,
     onDismiss: () -> Unit,
     onToggleComponent: (SideEdgeComponent) -> Unit,
-    onClearSlot: () -> Unit
+    onClearSlot: () -> Unit,
+    anchorOffset: IntOffset? = null,
 ) {
     val oppositeBadgeLabel = when (slot.opposite) {
         SideEdgeSlot.Left -> stringResource(R.string.status_bar_side_badge_left)
@@ -1752,6 +1980,7 @@ private fun SideEdgeSlotPickerMenu(
     }
 
     SlotMultiChoiceMenu(
+        expanded = expanded,
         items = AllSideEdgeComponents,
         currentItems = currentComponents,
         onToggleItem = onToggleComponent,
@@ -1761,6 +1990,7 @@ private fun SideEdgeSlotPickerMenu(
             SideEdgeSlot.Left -> PopoverAlignment.Start
             SideEdgeSlot.Right -> PopoverAlignment.End
         },
+        anchorOffset = anchorOffset,
         title = slot.displayName(),
         itemLabel = { it.displayName() },
         itemIcon = { it.icon() },
@@ -1837,9 +2067,13 @@ private fun SlotTargetBox(
         else -> Color.Transparent
     }
 
+    val touchAnchor = rememberPopoverTouchAnchorState()
+
     Box(
         contentAlignment = slotAlignment,
-        modifier = modifier.height(36.dp)
+        modifier = modifier
+            .height(36.dp)
+            .aperirePopoverTouchAnchor(touchAnchor)
     ) {
         Surface(
             shape = RoundedCornerShape(8.dp),
@@ -1874,27 +2108,30 @@ private fun SlotTargetBox(
             }
         }
 
-        if (isPickerActive) {
-            SlotPickerMenu(
-                slot = slot,
-                currentComponents = components,
-                onDismiss = onDismissPicker,
-                onToggleComponent = onTogglePickerComponent,
-                onClearSlot = onClearSlot
-            )
-        }
+        SlotPickerMenu(
+            expanded = isPickerActive,
+            slot = slot,
+            currentComponents = components,
+            onDismiss = onDismissPicker,
+            onToggleComponent = onTogglePickerComponent,
+            onClearSlot = onClearSlot,
+            anchorOffset = touchAnchor.offset,
+        )
     }
 }
 
 @Composable
 private fun SlotPickerMenu(
+    expanded: Boolean,
     slot: StatusBarSlot,
     currentComponents: List<StatusBarComponent>,
     onDismiss: () -> Unit,
     onToggleComponent: (StatusBarComponent) -> Unit,
-    onClearSlot: () -> Unit
+    onClearSlot: () -> Unit,
+    anchorOffset: IntOffset? = null,
 ) {
     SlotMultiChoiceMenu(
+        expanded = expanded,
         items = AllStatusBarComponents,
         currentItems = currentComponents,
         onToggleItem = onToggleComponent,
@@ -1905,6 +2142,8 @@ private fun SlotPickerMenu(
             StatusBarSlot.HeaderCenter, StatusBarSlot.FooterCenter -> PopoverAlignment.Center
             StatusBarSlot.HeaderRight, StatusBarSlot.FooterRight -> PopoverAlignment.End
         },
+        anchorOffset = anchorOffset,
+        anchorVerticalToBounds = true,
         title = stringResource(
             R.string.status_bar_slot_picker_title,
             slot.displayName(),
@@ -1920,6 +2159,7 @@ private fun SlotPickerMenu(
 
 @Composable
 private fun <T> SlotMultiChoiceMenu(
+    expanded: Boolean,
     items: List<T>,
     currentItems: List<T>,
     onToggleItem: (T) -> Unit,
@@ -1930,15 +2170,24 @@ private fun <T> SlotMultiChoiceMenu(
     itemLabel: @Composable (T) -> String,
     itemIcon: (T) -> ImageVector,
     width: Dp,
+    anchorOffset: IntOffset? = null,
+    anchorVerticalToBounds: Boolean = false,
     maxSelectableCount: Int = Int.MAX_VALUE,
     badgeLabel: (@Composable (T) -> String?)? = null,
 ) {
     val isFull = currentItems.size >= maxSelectableCount
     val groupCount = if (currentItems.isNotEmpty()) 2 else 1
     AperirePopoverMenu(
-        expanded = true,
+        expanded = expanded,
         onDismissRequest = onDismiss,
         alignment = alignment,
+        anchorOffset = anchorOffset,
+        anchorVerticalToBounds = anchorVerticalToBounds,
+        gap = if (anchorOffset != null && !anchorVerticalToBounds) {
+            AperireMenuDefaults.TouchAnchorSpacing
+        } else {
+            AperireMenuDefaults.AnchorSpacing
+        },
         width = width,
     ) {
         AperireScrollableMenuGroup(
@@ -2074,6 +2323,7 @@ private fun ThemePresetCircleItem(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
+            .clip(HoverStateLayerShape)
             .clickable(onClick = onClick)
             .padding(4.dp)
     ) {
@@ -2109,6 +2359,29 @@ private fun ThemePresetCircleItem(
 internal fun isValidHexColor(text: String): Boolean {
     val clean = text.trim().removePrefix("#")
     return clean.length == 6 && clean.toLongOrNull(16) != null
+}
+
+@Preview(name = "Theme Name Editor Preview", showBackground = true)
+@Composable
+private fun ThemeNameSettingsRowEditingPreview() {
+    AperireTheme {
+        ThemeNameSettingsRow(
+            theme = ReaderThemeItem(
+                id = "custom_wheat",
+                name = "麦黄",
+                lightBgHex = "#F5EEDB",
+                lightTextHex = "#3B2F1E",
+                darkBgHex = "#1E1B16",
+                darkTextHex = "#D8CEBC",
+                isBuiltIn = false,
+            ),
+            isDetailsExpanded = false,
+            onToggleDetails = {},
+            onRename = {},
+            onDelete = {},
+            initialEditing = true,
+        )
+    }
 }
 
 @Preview(name = "Page Theme Settings Preview", showBackground = true)

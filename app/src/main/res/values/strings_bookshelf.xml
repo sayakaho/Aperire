@@ -73,6 +73,19 @@
         <item quantity="one">Removed %1$d book</item>
         <item quantity="other">Removed %1$d books</item>
     </plurals>
+    <string name="bookshelf_action_reading_progress">Reading progress</string>
+    <plurals name="bookshelf_reset_progress_multiple_confirm">
+        <item quantity="one">Clear reading progress for %1$d selected book and return to the beginning?</item>
+        <item quantity="other">Clear reading progress for %1$d selected books and return to the beginning?</item>
+    </plurals>
+    <plurals name="bookshelf_mark_finished_batch_success">
+        <item quantity="one">Marked %1$d book as finished</item>
+        <item quantity="other">Marked %1$d books as finished</item>
+    </plurals>
+    <plurals name="bookshelf_reset_progress_batch_success">
+        <item quantity="one">Reset reading progress for %1$d book</item>
+        <item quantity="other">Reset reading progress for %1$d books</item>
+    </plurals>
     <plurals name="bookshelf_set_category_batch_success">
         <item quantity="one">Updated categories for %1$d book</item>
         <item quantity="other">Updated categories for %1$d books</item>
@@ -191,6 +204,7 @@
     <string name="book_detail_reset_progress">Reset reading progress</string>
     <string name="book_detail_reset_confirm_title">Reset reading progress</string>
     <string name="book_detail_reset_confirm_msg">Clear reading progress and return to the beginning?</string>
+    <string name="book_detail_reset_progress_done">Reading progress reset</string>
     <string name="book_detail_mark_finished">Mark as finished</string>
     <string name="book_detail_mark_finished_done">Marked as finished</string>
     <string name="book_detail_reparse_book">Reparse book</string>
@@ -256,6 +270,8 @@
     <string name="book_metadata_creator_name_hint">Enter name</string>
     <string name="book_metadata_creator_change_role">Change role</string>
     <string name="book_metadata_creator_remove">Remove creator</string>
+    <string name="book_metadata_creator_add">Add creator</string>
+    <string name="book_metadata_pick_suggestion">Pick from library</string>
     <string name="book_metadata_source_url_hint">Enter or paste link</string>
     <string name="book_metadata_source_url_add">Add source link</string>
     <string name="book_metadata_source_url_paste">Paste link</string>
@@ -353,8 +369,8 @@
     <string name="book_detail_copied">Copied to clipboard</string>
     <string name="book_detail_more_actions">More options</string>
     <string name="book_detail_copy_title">Copy title</string>
-    <string name="book_detail_expand_description">Show more</string>
-    <string name="book_detail_collapse_description">Show less</string>
+    <string name="book_detail_expand_description">Expand</string>
+    <string name="book_detail_collapse_description">Collapse</string>
     <string name="book_detail_action_start_reading">Start reading</string>
     <string name="book_detail_action_continue_reading">Continue reading</string>
     <string name="book_detail_categories">Categories</string>

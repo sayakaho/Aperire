@@ -1,8 +1,5 @@
 package com.dollchestra.aperire.ui.settings
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.os.Build
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,11 +29,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.components.copyTextToClipboard
+import com.dollchestra.aperire.ui.components.hasSystemClipboardOverlay
 import com.dollchestra.aperire.data.diagnostics.AppLog
 import com.dollchestra.aperire.domain.system.ReaderMemoryConfig
 import com.dollchestra.aperire.domain.system.ReaderMemoryPolicy
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.AperireNavigationItem
@@ -47,7 +47,7 @@ import kotlinx.coroutines.launch
 
 private object DeveloperOptionsDefaults {
     const val TAG = "DeveloperOptionsScreen"
-    val SectionSpacing = 16.dp
+    val SectionSpacing = AperireListSpacing.SettingsGroupGap
     val BottomSpacing = 24.dp
 }
 
@@ -93,16 +93,11 @@ fun DeveloperOptionsScreen(
             viewModel.uiEvents.collect { event ->
                 when (event) {
                     is DeveloperOptionsUiEvent.CopyToClipboard -> {
-                        runCatching {
-                            val clipboard = context.getSystemService(ClipboardManager::class.java)
-                            clipboard?.setPrimaryClip(ClipData.newPlainText("Aperire Diagnostics", event.text))
-                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                                coroutineScope.launch {
-                                    snackbarHostState.showSnackbar(currentResources.getString(event.feedbackRes))
-                                }
+                        val copied = context.copyTextToClipboard("Aperire Diagnostics", event.text, toastMessage = null)
+                        if (copied && !hasSystemClipboardOverlay()) {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(currentResources.getString(event.feedbackRes))
                             }
-                        }.onFailure { error ->
-                            AppLog.w(DeveloperOptionsDefaults.TAG, "Failed to copy diagnostic summary", error)
                         }
                     }
 

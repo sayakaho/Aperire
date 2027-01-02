@@ -143,7 +143,7 @@ internal fun ReaderAutoTurnSheetContent(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            listSections {
+            listSections(settings = true) {
                 section(
                     keyPrefix = "auto_turn_playback",
                     titleRes = R.string.reader_auto_turn_section_playback
@@ -317,7 +317,7 @@ private fun AutoTurnSheetHeader(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Icon(
             imageVector = AperireIcons.Autoplay,
